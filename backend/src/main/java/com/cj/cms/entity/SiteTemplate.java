@@ -33,6 +33,9 @@ public class SiteTemplate {
     /** 是否默认模板，0：否，1：是 */
     private Integer isDefault;
 
+    /** 模板当前递增版本号，从 1 开始（Issue #44） */
+    private Integer templateVersion;
+
     /** 主题预设配色与字体 JSON，非空 */
     private String themeConfigJson;
 
@@ -104,6 +107,14 @@ public class SiteTemplate {
 
     public void setIsDefault(Integer isDefault) {
         this.isDefault = isDefault;
+    }
+
+    public Integer getTemplateVersion() {
+        return templateVersion;
+    }
+
+    public void setTemplateVersion(Integer templateVersion) {
+        this.templateVersion = templateVersion;
     }
 
     public String getThemeConfigJson() {

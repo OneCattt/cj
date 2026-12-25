@@ -43,6 +43,9 @@ public class SitePageDraftResponse {
     /** 当前线上版本号，0 表示尚未发布 */
     private int publishedVersionNo;
 
+    /** 当前草稿乐观锁版本号（每次保存递增，#24） */
+    private int draftVersion;
+
     /** 草稿区块结构 JSON，非空 */
     private String draftBlocksJson;
 
@@ -146,6 +149,14 @@ public class SitePageDraftResponse {
 
     public void setPublishedVersionNo(int publishedVersionNo) {
         this.publishedVersionNo = publishedVersionNo;
+    }
+
+    public int getDraftVersion() {
+        return draftVersion;
+    }
+
+    public void setDraftVersion(int draftVersion) {
+        this.draftVersion = draftVersion;
     }
 
     public String getDraftBlocksJson() {

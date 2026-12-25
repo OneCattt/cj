@@ -17,6 +17,7 @@ import {
 } from '@cj/shared';
 import { PlatformBrandPanel } from './components/PlatformBrandPanel';
 import { PlatformSitesPanel } from './components/PlatformSitesPanel';
+import { PlatformTemplatesPanel } from './components/PlatformTemplatesPanel';
 
 const TOKEN_STORAGE_KEY = 'cj_platform_admin_token';
 const ADMIN_USER_STORAGE_KEY = 'cj_platform_admin_user';
@@ -60,6 +61,27 @@ const ACTION_LABELS: Record<string, string> = {
   INQUIRY_STAR: '代运营星标询盘',
   INQUIRY_UNSTAR: '代运营取消询盘星标',
   INQUIRY_EXPORT: '代运营导出询盘 Excel',
+  MEDIA_DELETE: '代运营删除素材',
+  ARTICLE_CREATE: '代运营新建文章',
+  ARTICLE_UPDATE: '代运营编辑文章',
+  ARTICLE_PUBLISH: '代运营发布文章',
+  PAGE_CREATE: '代运营新建页面',
+  PAGE_PATH_UPDATE: '代运营修改页面路径',
+  PAGE_DELETE: '代运营删除页面',
+  THEME_ACTIVATE: '代运营启用主题',
+  REDIRECT_CREATE: '代运营创建重定向',
+  REDIRECT_DELETE: '代运营删除重定向',
+  SITE_RELEASE_PUBLISH: '代运营整站联合发布',
+  SITE_RELEASE_ROLLBACK: '代运营整站回退',
+  PAGE_ROLLBACK: '代运营单页回退',
+  PRODUCT_ROLLBACK: '代运营产品回退',
+  ARTICLE_ROLLBACK: '代运营文章回退',
+  PRODUCT_SAFE_UNPUBLISH: '代运营安全下架产品',
+  SHARED_BLOCK_PUBLISH: '代运营发布公共区块',
+  THEME_COPY_CROSS_SITE: '代运营跨站复制主题',
+  TEMPLATE_CREATE: '上架新建站模板',
+  TEMPLATE_UPDATE: '发布模板新版本',
+  TEMPLATE_STATUS_UPDATE: '切换模板上下架状态',
 };
 
 function generateRequestKey(): string {
@@ -76,8 +98,8 @@ export default function App() {
     return raw ? (JSON.parse(raw) as StoredAdmin) : null;
   });
 
-  // 顶部主导航：enterprises | sites | brand | audit | impersonation
-  const [activeTab, setActiveTab] = useState<'enterprises' | 'sites' | 'brand' | 'audit' | 'impersonation'>('enterprises');
+  // 顶部主导航：enterprises | sites | templates | brand | audit | impersonation
+  const [activeTab, setActiveTab] = useState<'enterprises' | 'sites' | 'templates' | 'brand' | 'audit' | 'impersonation'>('enterprises');
   const [platformBrand, setPlatformBrand] = useState<PlatformBrandResponse>({
     platformName: 'CJ CMS',
     logoUrl: '',
@@ -539,6 +561,7 @@ export default function App() {
             [
               ['enterprises', `外贸企业与开户（${enterprises.length}）`],
               ['sites', '全平台站点'],
+              ['templates', '建站模板'],
               ['brand', '平台品牌设置'],
               ['audit', '操作审计日志'],
               ['impersonation', '代运营记录'],
@@ -902,6 +925,10 @@ export default function App() {
             onFeedback={setActionFeedback}
             onSitesChanged={() => void loadEnterprises(token)}
           />
+        )}
+
+        {activeTab === 'templates' && (
+          <PlatformTemplatesPanel token={token} onAuthExpired={handleLogout} />
         )}
 
         {activeTab === 'brand' && (

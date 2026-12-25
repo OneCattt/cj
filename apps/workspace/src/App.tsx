@@ -3,6 +3,7 @@ import {
   ApiError,
   apiRequest,
   buildSitePublicUrl,
+  CreateSitePageRequest,
   CreateSiteRequest,
   formatBytes,
   formatUtcTime,
@@ -11,16 +12,21 @@ import {
   PublishPageResponse,
   sanitizeHref,
   SiteDetailResponse,
+  SitePageDraftResponse,
   SiteSummaryResponse,
   SiteTemplateResponse,
   WorkspaceDashboardResponse,
 } from '@cj/shared';
 import { InquiryInboxPanel } from './components/InquiryInboxPanel';
+import { MediaLibraryPanel } from './components/MediaLibraryPanel';
 import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { PageDraftPanel } from './components/PageDraftPanel';
+import { SiteArticlesPanel } from './components/SiteArticlesPanel';
 import { SiteBrandPanel } from './components/SiteBrandPanel';
 import { SiteFormsPanel } from './components/SiteFormsPanel';
 import { SiteProductsPanel } from './components/SiteProductsPanel';
+import { SiteReleaseAndSharedPanel } from './components/SiteReleaseAndSharedPanel';
+import { SiteThemeAndRedirectPanel } from './components/SiteThemeAndRedirectPanel';
 
 const TOKEN_STORAGE_KEY = 'cj_workspace_token';
 const IMPERSONATION_TOKEN_KEY = 'cj_workspace_impersonation_token';
@@ -98,8 +104,8 @@ export default function App() {
     defaultAdminLocale: 'zh-CN',
   });
 
-  // 工作空间总览标签：overview | inquiries | notifications | recycleBin
-  const [workspaceTab, setWorkspaceTab] = useState<'overview' | 'inquiries' | 'notifications' | 'recycleBin'>('overview');
+  // 工作空间总览标签：overview | media | inquiries | notifications | recycleBin
+  const [workspaceTab, setWorkspaceTab] = useState<'overview' | 'media' | 'inquiries' | 'notifications' | 'recycleBin'>('overview');
 
   // 当前选中的站点（null 表示工作空间总览视图）
   const [activeSiteId, setActiveSiteId] = useState<string | null>(() =>
@@ -108,9 +114,16 @@ export default function App() {
   const [siteDetail, setSiteDetail] = useState<SiteDetailResponse | null>(null);
   const [siteDetailLoading, setSiteDetailLoading] = useState(false);
   const [siteDetailError, setSiteDetailError] = useState<string | null>(null);
-  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'products' | 'forms' | 'inquiries' | 'brand'>('pages');
+  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'release' | 'themes' | 'products' | 'articles' | 'forms' | 'inquiries' | 'brand'>('pages');
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [publishingPageId, setPublishingPageId] = useState<string | null>(null);
+  const [showNewPageForm, setShowNewPageForm] = useState(false);
+  const [newPageTitle, setNewPageTitle] = useState('');
+  const [newPagePath, setNewPagePath] = useState('');
+  const [creatingPage, setCreatingPage] = useState(false);
+  const [editingPathPageId, setEditingPathPageId] = useState<string | null>(null);
+  const [editingPathValue, setEditingPathValue] = useState('');
+  const [savingPath, setSavingPath] = useState(false);
   const [pageActionFeedback, setPageActionFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -255,6 +268,97 @@ export default function App() {
     ]);
     return siteOk && wsOk;
   }, [token, activeSiteId, loadSiteDetail, loadWorkspaceData]);
+
+  async function handleCreateCustomPage(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !activeSiteId) return;
+    setCreatingPage(true);
+    setPageActionFeedback(null);
+    try {
+      const payload: CreateSitePageRequest = {
+        title: newPageTitle.trim(),
+        path: newPagePath.trim(),
+      };
+      const res = await apiRequest<SitePageDraftResponse>(
+        `/api/workspace/sites/${activeSiteId}/pages`,
+        { method: 'POST', token, body: payload }
+      );
+      setNewPageTitle('');
+      setNewPagePath('');
+      setShowNewPageForm(false);
+      await refreshActiveSiteAndWorkspace();
+      setPageActionFeedback({
+        type: 'success',
+        text: `页面「${res.data.title}」（${res.data.path}）已创建`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleLogout();
+        return;
+      }
+      setPageActionFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '新建页面失败',
+      });
+    } finally {
+      setCreatingPage(false);
+    }
+  }
+
+  async function handleSavePagePath(pageId: string) {
+    if (!token || !activeSiteId) return;
+    setSavingPath(true);
+    setPageActionFeedback(null);
+    try {
+      const res = await apiRequest<SitePageDraftResponse>(
+        `/api/workspace/sites/${activeSiteId}/pages/${pageId}/path`,
+        { method: 'PATCH', token, body: { path: editingPathValue.trim() } }
+      );
+      setEditingPathPageId(null);
+      setEditingPathValue('');
+      await refreshActiveSiteAndWorkspace();
+      setPageActionFeedback({
+        type: 'success',
+        text: `页面路径已更新为 ${res.data.path}`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleLogout();
+        return;
+      }
+      setPageActionFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '更新页面路径失败',
+      });
+    } finally {
+      setSavingPath(false);
+    }
+  }
+
+  async function handleDeletePage(pageId: string, pageTitle: string) {
+    if (!token || !activeSiteId) return;
+    setPageActionFeedback(null);
+    try {
+      await apiRequest(`/api/workspace/sites/${activeSiteId}/pages/${pageId}`, {
+        method: 'DELETE',
+        token,
+      });
+      await refreshActiveSiteAndWorkspace();
+      setPageActionFeedback({
+        type: 'success',
+        text: `页面「${pageTitle}」已删除`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleLogout();
+        return;
+      }
+      setPageActionFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '删除页面失败',
+      });
+    }
+  }
 
   async function handleQuickPublishPage(pageId: string, pageTitle: string) {
     if (!token || !activeSiteId) return;
@@ -715,6 +819,28 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setSiteSectionTab('release')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'release'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    整站发布与公共区块
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteSectionTab('themes')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'themes'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    主题与重定向
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setSiteSectionTab('products')}
                     className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                       siteSectionTab === 'products'
@@ -723,6 +849,17 @@ export default function App() {
                     }`}
                   >
                     产品管理
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteSectionTab('articles')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'articles'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    文章管理
                   </button>
                   <button
                     type="button"
@@ -759,7 +896,33 @@ export default function App() {
                   </button>
                 </div>
 
-                {siteSectionTab === 'forms' && token ? (
+                {siteSectionTab === 'release' && token ? (
+                  <SiteReleaseAndSharedPanel
+                    key={`site-release-${siteDetail.site.id}`}
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    onAuthExpired={handleLogout}
+                    onSiteChanged={refreshActiveSiteAndWorkspace}
+                  />
+                ) : siteSectionTab === 'themes' && token ? (
+                  <SiteThemeAndRedirectPanel
+                    key={`site-themes-${siteDetail.site.id}`}
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    siteName={siteDetail.site.name}
+                    allSites={dashboard?.sites || []}
+                    onAuthExpired={handleLogout}
+                    onThemeActivated={refreshActiveSiteAndWorkspace}
+                  />
+                ) : siteSectionTab === 'articles' && token ? (
+                  <SiteArticlesPanel
+                    key={`site-articles-${siteDetail.site.id}`}
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    testDomain={siteDetail.site.testDomain}
+                    onAuthExpired={handleLogout}
+                  />
+                ) : siteSectionTab === 'forms' && token ? (
                   <SiteFormsPanel
                     key={`site-forms-${siteDetail.site.id}`}
                     token={token}
@@ -819,7 +982,52 @@ export default function App() {
                         <h2 className="text-base font-semibold text-slate-900">
                           站点页面（{siteDetail.pages.length}）
                         </h2>
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPageForm((v) => !v)}
+                          className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 cursor-pointer"
+                        >
+                          {showNewPageForm ? '收起' : '+ 新增页面'}
+                        </button>
                       </div>
+                      {showNewPageForm && (
+                        <form
+                          onSubmit={(e) => void handleCreateCustomPage(e)}
+                          className="px-6 py-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+                        >
+                          <div className="md:col-span-5">
+                            <label className="block text-xs font-medium text-slate-700 mb-1">页面标题</label>
+                            <input
+                              type="text"
+                              required
+                              value={newPageTitle}
+                              onChange={(e) => setNewPageTitle(e.target.value)}
+                              placeholder="例如：OEM Factory Tour"
+                              className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm"
+                            />
+                          </div>
+                          <div className="md:col-span-5">
+                            <label className="block text-xs font-medium text-slate-700 mb-1">访问路径</label>
+                            <input
+                              type="text"
+                              required
+                              value={newPagePath}
+                              onChange={(e) => setNewPagePath(e.target.value)}
+                              placeholder="/oem-factory"
+                              className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono"
+                            />
+                          </div>
+                          <div className="md:col-span-2">
+                            <button
+                              type="submit"
+                              disabled={creatingPage}
+                              className="w-full rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                            >
+                              {creatingPage ? '创建中...' : '创建草稿'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
                       <div className="overflow-x-auto">
                         <table className="min-w-full divide-y divide-slate-200 text-sm">
                           <thead className="bg-slate-50 text-left text-xs font-medium text-slate-500">
@@ -836,6 +1044,7 @@ export default function App() {
                             {siteDetail.pages.map((page) => {
                               const isPublished = page.publishStatus === 'PUBLISHED';
                               const pagePublicUrl = buildSitePublicUrl(siteDetail.site.testDomain, page.path);
+                              const isEditingPath = editingPathPageId === page.id;
                               return (
                                 <tr key={page.id}>
                                   <td className="px-6 py-3.5 font-medium text-slate-900">
@@ -846,7 +1055,49 @@ export default function App() {
                                       </span>
                                     )}
                                   </td>
-                                  <td className="px-6 py-3.5 font-mono text-xs text-slate-600">{page.path}</td>
+                                  <td className="px-6 py-3.5 font-mono text-xs text-slate-600">
+                                    {isEditingPath ? (
+                                      <div className="flex items-center gap-1.5">
+                                        <input
+                                          type="text"
+                                          value={editingPathValue}
+                                          onChange={(e) => setEditingPathValue(e.target.value)}
+                                          className="w-36 rounded border border-slate-300 px-2 py-1 text-xs font-mono"
+                                        />
+                                        <button
+                                          type="button"
+                                          disabled={savingPath}
+                                          onClick={() => void handleSavePagePath(page.id)}
+                                          className="rounded bg-blue-600 px-2 py-1 text-[11px] text-white cursor-pointer"
+                                        >
+                                          保存
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingPathPageId(null)}
+                                          className="rounded border border-slate-300 px-2 py-1 text-[11px] text-slate-600 cursor-pointer"
+                                        >
+                                          取消
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-2">
+                                        {page.path}
+                                        {!page.home && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setEditingPathPageId(page.id);
+                                              setEditingPathValue(page.path);
+                                            }}
+                                            className="text-[11px] text-blue-600 hover:underline font-sans cursor-pointer"
+                                          >
+                                            改路径
+                                          </button>
+                                        )}
+                                      </span>
+                                    )}
+                                  </td>
                                   <td className="px-6 py-3.5 text-slate-700">{page.draftBlockCount} 个区块</td>
                                   <td className="px-6 py-3.5 text-xs">
                                     <span
@@ -889,6 +1140,15 @@ export default function App() {
                                           访问 ↗
                                         </a>
                                       )}
+                                      {!page.home && (
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleDeletePage(page.id, page.title)}
+                                          className="rounded border border-rose-200 px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                        >
+                                          删除
+                                        </button>
+                                      )}
                                     </div>
                                   </td>
                                 </tr>
@@ -916,6 +1176,17 @@ export default function App() {
                 }`}
               >
                 工作空间总览
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab('media')}
+                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  workspaceTab === 'media'
+                    ? 'border-blue-600 text-blue-600'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                共享素材库
               </button>
               <button
                 type="button"
@@ -952,7 +1223,14 @@ export default function App() {
               </button>
             </div>
 
-            {workspaceTab === 'recycleBin' ? (
+            {workspaceTab === 'media' && token ? (
+              <MediaLibraryPanel
+                token={token}
+                sites={dashboard.sites}
+                onAuthExpired={handleLogout}
+                onStorageChanged={() => loadWorkspaceData(token)}
+              />
+            ) : workspaceTab === 'recycleBin' ? (
               <section className="rounded-xl bg-white border border-slate-200 overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
                   <h2 className="text-base font-semibold text-slate-900">

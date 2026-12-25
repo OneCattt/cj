@@ -53,8 +53,23 @@ public class PublicSitePageResponse {
     /** 当前站点已发布产品摘要（供首页推荐产品区块展示，不含草稿产品） */
     private List<PublicProductListResponse.ProductItem> featuredProducts;
 
+    /** 当前站点已发布文章摘要（供文章列表与精选区块展示，不含草稿文章，Issue #39） */
+    private List<PublicArticleListResponse.ArticleItem> featuredArticles;
+
     /** 当前站点已发布的默认联系表单快照（供联系页交互式表单渲染，未发布时为空，Issue #16） */
     private PublicContactFormResponse contactForm;
+
+    /** 当前页面生效的公共页眉配置 JSON（FOLLOW/DETACHED 时有值，HIDDEN 时为空，Issue #31） */
+    private String sharedHeaderJson;
+
+    /** 当前页面是否单页隐藏公共页眉（Issue #31） */
+    private boolean sharedHeaderHidden;
+
+    /** 当前页面生效的公共页脚配置 JSON（Issue #31） */
+    private String sharedFooterJson;
+
+    /** 当前页面是否单页隐藏公共页脚（Issue #31） */
+    private boolean sharedFooterHidden;
 
     public String getSiteId() {
         return siteId;
@@ -176,12 +191,52 @@ public class PublicSitePageResponse {
         this.featuredProducts = featuredProducts;
     }
 
+    public List<PublicArticleListResponse.ArticleItem> getFeaturedArticles() {
+        return featuredArticles;
+    }
+
+    public void setFeaturedArticles(List<PublicArticleListResponse.ArticleItem> featuredArticles) {
+        this.featuredArticles = featuredArticles;
+    }
+
     public PublicContactFormResponse getContactForm() {
         return contactForm;
     }
 
     public void setContactForm(PublicContactFormResponse contactForm) {
         this.contactForm = contactForm;
+    }
+
+    public String getSharedHeaderJson() {
+        return sharedHeaderJson;
+    }
+
+    public void setSharedHeaderJson(String sharedHeaderJson) {
+        this.sharedHeaderJson = sharedHeaderJson;
+    }
+
+    public boolean isSharedHeaderHidden() {
+        return sharedHeaderHidden;
+    }
+
+    public void setSharedHeaderHidden(boolean sharedHeaderHidden) {
+        this.sharedHeaderHidden = sharedHeaderHidden;
+    }
+
+    public String getSharedFooterJson() {
+        return sharedFooterJson;
+    }
+
+    public void setSharedFooterJson(String sharedFooterJson) {
+        this.sharedFooterJson = sharedFooterJson;
+    }
+
+    public boolean isSharedFooterHidden() {
+        return sharedFooterHidden;
+    }
+
+    public void setSharedFooterHidden(boolean sharedFooterHidden) {
+        this.sharedFooterHidden = sharedFooterHidden;
     }
 
     /**

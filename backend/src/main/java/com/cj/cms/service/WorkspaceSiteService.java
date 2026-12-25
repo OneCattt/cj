@@ -10,10 +10,12 @@ import com.cj.cms.dto.SiteTemplateResponse;
 import com.cj.cms.entity.Site;
 import com.cj.cms.entity.SitePage;
 import com.cj.cms.entity.SiteTemplate;
+import com.cj.cms.entity.SiteTemplateVersion;
 import com.cj.cms.entity.Workspace;
 import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.SitePageMapper;
 import com.cj.cms.mapper.SiteTemplateMapper;
+import com.cj.cms.mapper.SiteTemplateVersionMapper;
 import com.cj.cms.mapper.WorkspaceMapper;
 import com.cj.cms.security.AuthPrincipal;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -46,8 +48,10 @@ public class WorkspaceSiteService {
 
     private final WorkspaceMapper workspaceMapper;
     private final SiteTemplateMapper siteTemplateMapper;
+    private final SiteTemplateVersionMapper siteTemplateVersionMapper;
     private final SiteMapper siteMapper;
     private final SitePageMapper sitePageMapper;
+    private final WorkspaceNotificationService notificationService;
     private final SystemAuditLogService auditLogService;
     private final CjProperties cjProperties;
     private final TransactionTemplate transactionTemplate;
@@ -56,8 +60,10 @@ public class WorkspaceSiteService {
     public WorkspaceSiteService(
             WorkspaceMapper workspaceMapper,
             SiteTemplateMapper siteTemplateMapper,
+            SiteTemplateVersionMapper siteTemplateVersionMapper,
             SiteMapper siteMapper,
             SitePageMapper sitePageMapper,
+            WorkspaceNotificationService notificationService,
             SystemAuditLogService auditLogService,
             CjProperties cjProperties,
             TransactionTemplate transactionTemplate,
@@ -65,8 +71,10 @@ public class WorkspaceSiteService {
     ) {
         this.workspaceMapper = workspaceMapper;
         this.siteTemplateMapper = siteTemplateMapper;
+        this.siteTemplateVersionMapper = siteTemplateVersionMapper;
         this.siteMapper = siteMapper;
         this.sitePageMapper = sitePageMapper;
+        this.notificationService = notificationService;
         this.auditLogService = auditLogService;
         this.cjProperties = cjProperties;
         this.transactionTemplate = transactionTemplate;
@@ -183,7 +191,9 @@ public class WorkspaceSiteService {
                 ? null
                 : request.getRequestKey().trim();
 
-        return transactionTemplate.execute(status -> {
+        long[] siteLimitExceeded = { -1L, -1L };
+        try {
+            return transactionTemplate.execute(status -> {
             // 1. 锁定当前工作空间行，串行化同一工作空间的并发建站请求
             Workspace workspace = workspaceMapper.selectByIdForUpdate(principal.workspaceId());
             if (workspace == null) {
@@ -216,6 +226,8 @@ public class WorkspaceSiteService {
             );
             int maxSites = workspace.getMaxSites() == null ? 1 : workspace.getMaxSites();
             if (currentSiteCount >= maxSites) {
+                siteLimitExceeded[0] = currentSiteCount;
+                siteLimitExceeded[1] = maxSites;
                 throw new BusinessException(
                         HttpStatus.CONFLICT,
                         ERROR_CODE_SITE_QUOTA_EXCEEDED,
@@ -223,8 +235,23 @@ public class WorkspaceSiteService {
                 );
             }
 
-            // 4. 解析目标建站模板（默认取平台默认模板）
+            // 4. 解析目标建站模板与可选指定版本快照（Issue #44，默认取当前最新版）
             SiteTemplate template = resolveTemplate(templateCode);
+            String effectiveThemeJson = template.getThemeConfigJson();
+            String effectivePagesJson = template.getPagesSnapshotJson();
+            if (request.getTemplateVersion() != null) {
+                SiteTemplateVersion ver = siteTemplateVersionMapper.selectOne(
+                        new LambdaQueryWrapper<SiteTemplateVersion>()
+                                .eq(SiteTemplateVersion::getTemplateId, template.getId())
+                                .eq(SiteTemplateVersion::getVersionNo, request.getTemplateVersion())
+                                .last("LIMIT 1")
+                );
+                if (ver == null) {
+                    throw BusinessException.badRequest("指定模板版本不存在：v" + request.getTemplateVersion());
+                }
+                effectiveThemeJson = ver.getThemeConfigJson();
+                effectivePagesJson = ver.getPagesSnapshotJson();
+            }
             LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
             String slug = generateUniqueSlug();
             String testDomain = slug + "." + cjProperties.getSite().getTestDomainSuffix();
@@ -239,7 +266,7 @@ public class WorkspaceSiteService {
             site.setTemplateCode(template.getCode());
             site.setDefaultLanguage(defaultLanguage);
             site.setTimezone(timezone);
-            site.setThemeConfigJson(template.getThemeConfigJson());
+            site.setThemeConfigJson(effectiveThemeJson);
             site.setServiceStatus("ACTIVE");
             site.setManualSuspended(0);
             site.setExpiredSuspended(0);
@@ -256,7 +283,7 @@ public class WorkspaceSiteService {
             siteMapper.insert(site);
 
             // 6. 深拷贝模板页面快照为站点独立草稿页面（未发布，Q6、ADR-0005）
-            List<SitePage> copiedPages = copyTemplatePages(template, site, principal.userId(), now);
+            List<SitePage> copiedPages = copyTemplatePages(template.getCode(), effectivePagesJson, site, principal.userId(), now);
             for (SitePage page : copiedPages) {
                 sitePageMapper.insert(page);
             }
@@ -273,6 +300,25 @@ public class WorkspaceSiteService {
             );
             return toSiteSummary(site, copiedPages.size(), true);
         });
+        } catch (BusinessException ex) {
+            if (siteLimitExceeded[0] >= 0) {
+                try {
+                    String key = "QUOTA_SITE_LIMIT:" + principal.workspaceId() + ":" + siteLimitExceeded[1]
+                            + ":" + LocalDateTime.now(ZoneOffset.UTC).toLocalDate();
+                    String title = "站点名额不足：当前已建 " + siteLimitExceeded[0] + " / " + siteLimitExceeded[1] + " 站";
+                    String content = "工作空间已达到最大站点数上限（" + siteLimitExceeded[0] + "/" + siteLimitExceeded[1]
+                            + "），无法继续新建站点，请联系平台管理员扩容。已有站点与访客访问不受影响。";
+                    notificationService.dispatchBusinessNotification(
+                            principal.workspaceId(), null, "QUOTA_SITE_LIMIT_REACHED", key,
+                            "WORKSPACE", principal.workspaceId(), title, content,
+                            "[CJ CMS] 站点名额不足提醒", content
+                    );
+                } catch (Exception notifEx) {
+                    log.warn("发送站点名额不足通知异常（已吞并）: workspaceId={}", principal.workspaceId(), notifEx);
+                }
+            }
+            throw ex;
+        }
     }
 
     private SiteTemplate resolveTemplate(String templateCode) {
@@ -313,14 +359,15 @@ public class WorkspaceSiteService {
     }
 
     private List<SitePage> copyTemplatePages(
-            SiteTemplate template,
+            String templateCode,
+            String pagesSnapshotJson,
             Site site,
             Long operatorId,
             LocalDateTime now
     ) {
         List<SitePage> result = new ArrayList<>();
         try {
-            JsonNode pagesNode = objectMapper.readTree(template.getPagesSnapshotJson());
+            JsonNode pagesNode = objectMapper.readTree(pagesSnapshotJson);
             if (!pagesNode.isArray()) {
                 return result;
             }
@@ -338,6 +385,7 @@ public class WorkspaceSiteService {
                 page.setPublishedBlocksJson(null);
                 page.setPublishStatus("DRAFT");
                 page.setPublishedVersionNo(0);
+                page.setDraftVersion(0);
                 page.setLastPublishedTime(null);
                 page.setSortOrder(node.path("sortOrder").asInt(idx));
                 page.setCreateUserId(operatorId);
@@ -350,7 +398,7 @@ public class WorkspaceSiteService {
             }
             return result;
         } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("解析建站模板页面快照失败: templateCode=" + template.getCode(), ex);
+            throw new IllegalStateException("解析建站模板页面快照失败: templateCode=" + templateCode, ex);
         }
     }
 
@@ -362,6 +410,9 @@ public class WorkspaceSiteService {
         resp.setIndustry(template.getIndustry());
         resp.setDescription(template.getDescription());
         resp.setDefaultTemplate(template.getIsDefault() != null && template.getIsDefault() == 1);
+        resp.setTemplateVersion(template.getTemplateVersion() == null ? 1 : template.getTemplateVersion());
+        resp.setStatus(template.getStatus());
+        resp.setUpdateTime(template.getUpdateTime());
         return resp;
     }
 

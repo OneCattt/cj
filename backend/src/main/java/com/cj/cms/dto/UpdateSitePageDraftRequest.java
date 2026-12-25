@@ -18,6 +18,9 @@ public class UpdateSitePageDraftRequest {
     @NotBlank(message = "区块配置不能为空")
     private String draftBlocksJson;
 
+    /** 期望的草稿乐观锁版本号（可选）；传入时与服务端不一致返回 409 防止旧窗口覆盖新草稿（#24） */
+    private Integer expectedDraftVersion;
+
     public String getTitle() {
         return title;
     }
@@ -32,5 +35,13 @@ public class UpdateSitePageDraftRequest {
 
     public void setDraftBlocksJson(String draftBlocksJson) {
         this.draftBlocksJson = draftBlocksJson;
+    }
+
+    public Integer getExpectedDraftVersion() {
+        return expectedDraftVersion;
+    }
+
+    public void setExpectedDraftVersion(Integer expectedDraftVersion) {
+        this.expectedDraftVersion = expectedDraftVersion;
     }
 }

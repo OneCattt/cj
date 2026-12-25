@@ -23,6 +23,21 @@ public class SiteTemplateResponse {
     /** 是否为平台默认模板 */
     private boolean defaultTemplate;
 
+    /** 模板当前递增版本号（Issue #44） */
+    private int templateVersion;
+
+    /** 模板状态：ACTIVE 或 DISABLED */
+    private String status;
+
+    /** 模板主题配置 JSON（平台管理视图返回） */
+    private String themeConfigJson;
+
+    /** 模板页面快照 JSON（平台管理视图返回） */
+    private String pagesSnapshotJson;
+
+    /** 最近更新时间（UTC） */
+    private java.time.LocalDateTime updateTime;
+
     public String getId() {
         return id;
     }
@@ -69,5 +84,45 @@ public class SiteTemplateResponse {
 
     public void setDefaultTemplate(boolean defaultTemplate) {
         this.defaultTemplate = defaultTemplate;
+    }
+
+    public int getTemplateVersion() {
+        return templateVersion;
+    }
+
+    public void setTemplateVersion(int templateVersion) {
+        this.templateVersion = templateVersion;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public String getThemeConfigJson() {
+        return themeConfigJson;
+    }
+
+    public void setThemeConfigJson(String themeConfigJson) {
+        this.themeConfigJson = themeConfigJson;
+    }
+
+    public String getPagesSnapshotJson() {
+        return pagesSnapshotJson;
+    }
+
+    public void setPagesSnapshotJson(String pagesSnapshotJson) {
+        this.pagesSnapshotJson = pagesSnapshotJson;
+    }
+
+    public java.time.LocalDateTime getUpdateTime() {
+        return updateTime;
+    }
+
+    public void setUpdateTime(java.time.LocalDateTime updateTime) {
+        this.updateTime = updateTime;
     }
 }

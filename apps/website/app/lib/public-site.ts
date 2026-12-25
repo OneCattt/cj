@@ -1,5 +1,7 @@
 import type {
   ApiResponse,
+  PublicArticleDetailResponse,
+  PublicArticleListResponse,
   PublicProductDetailResponse,
   PublicProductListResponse,
   PublicSitePageResponse,
@@ -127,6 +129,43 @@ export const fetchPublicProductDetail = cache(async (
   const query = new URLSearchParams({ host });
   return fetchBackendJson<PublicProductDetailResponse>(
     `${BACKEND_INTERNAL_URL}/api/public/products/${encodeURIComponent(slug)}?${query.toString()}`,
+    host
+  );
+});
+
+/**
+ * 按真实访问域名与分类/标签/分页查询已发布文章列表（Issue #22）。
+ */
+export const fetchPublicArticles = cache(async (
+  host: string,
+  category?: string,
+  tag?: string,
+  page = 1,
+  pageSize = 12
+): Promise<PublicLookupResult<PublicArticleListResponse>> => {
+  const query = new URLSearchParams({
+    host,
+    page: String(Math.max(1, page)),
+    pageSize: String(Math.min(100, Math.max(1, pageSize))),
+  });
+  if (category) query.set('category', category);
+  if (tag) query.set('tag', tag);
+  return fetchBackendJson<PublicArticleListResponse>(
+    `${BACKEND_INTERNAL_URL}/api/public/articles?${query.toString()}`,
+    host
+  );
+});
+
+/**
+ * 按真实访问域名与文章 slug 查询已发布文章详情（草稿返回 404，Issue #22）。
+ */
+export const fetchPublicArticleDetail = cache(async (
+  host: string,
+  slug: string
+): Promise<PublicLookupResult<PublicArticleDetailResponse>> => {
+  const query = new URLSearchParams({ host });
+  return fetchBackendJson<PublicArticleDetailResponse>(
+    `${BACKEND_INTERNAL_URL}/api/public/articles/${encodeURIComponent(slug)}?${query.toString()}`,
     host
   );
 });

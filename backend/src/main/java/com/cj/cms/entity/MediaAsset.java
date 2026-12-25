@@ -24,17 +24,41 @@ public class MediaAsset {
     /** 上传来源站点 ID，可空 */
     private Long siteId;
 
+    /** 文件夹名称（空串表示根目录），非空 */
+    private String folderName;
+
+    /** 上传幂等请求键（重试防重），可空 */
+    private String uploadRequestKey;
+
     /** 原始文件名，非空 */
     private String originalName;
 
     /** 文件 MIME 类型，如 image/png、image/jpeg、image/webp，非空 */
     private String contentType;
 
-    /** 原始文件大小，单位：字节，非空 */
+    /** 原始文件大小，单位：字节，非空（计入工作空间存储额度） */
     private Long fileSizeBytes;
 
-    /** 底层存储相对路径键，非空 */
+    /** 底层原图存储相对路径键，非空 */
     private String storageKey;
+
+    /** 派生压缩/裁剪图存储相对路径键（不计入工作空间存储额度），可空 */
+    private String compressedStorageKey;
+
+    /** 派生压缩图 MIME 类型，可空 */
+    private String compressedContentType;
+
+    /** 派生压缩图大小（字节，不计入工作空间额度） */
+    private Long compressedSizeBytes;
+
+    /** 原图宽度（像素），可空 */
+    private Integer width;
+
+    /** 原图高度（像素），可空 */
+    private Integer height;
+
+    /** 裁剪参数快照 JSON（始终保留原图），可空 */
+    private String cropJson;
 
     /** 文件 SHA-256 摘要，可空 */
     private String sha256;
@@ -82,6 +106,22 @@ public class MediaAsset {
         this.siteId = siteId;
     }
 
+    public String getFolderName() {
+        return folderName;
+    }
+
+    public void setFolderName(String folderName) {
+        this.folderName = folderName;
+    }
+
+    public String getUploadRequestKey() {
+        return uploadRequestKey;
+    }
+
+    public void setUploadRequestKey(String uploadRequestKey) {
+        this.uploadRequestKey = uploadRequestKey;
+    }
+
     public String getOriginalName() {
         return originalName;
     }
@@ -112,6 +152,54 @@ public class MediaAsset {
 
     public void setStorageKey(String storageKey) {
         this.storageKey = storageKey;
+    }
+
+    public String getCompressedStorageKey() {
+        return compressedStorageKey;
+    }
+
+    public void setCompressedStorageKey(String compressedStorageKey) {
+        this.compressedStorageKey = compressedStorageKey;
+    }
+
+    public String getCompressedContentType() {
+        return compressedContentType;
+    }
+
+    public void setCompressedContentType(String compressedContentType) {
+        this.compressedContentType = compressedContentType;
+    }
+
+    public Long getCompressedSizeBytes() {
+        return compressedSizeBytes;
+    }
+
+    public void setCompressedSizeBytes(Long compressedSizeBytes) {
+        this.compressedSizeBytes = compressedSizeBytes;
+    }
+
+    public Integer getWidth() {
+        return width;
+    }
+
+    public void setWidth(Integer width) {
+        this.width = width;
+    }
+
+    public Integer getHeight() {
+        return height;
+    }
+
+    public void setHeight(Integer height) {
+        this.height = height;
+    }
+
+    public String getCropJson() {
+        return cropJson;
+    }
+
+    public void setCropJson(String cropJson) {
+        this.cropJson = cropJson;
     }
 
     public String getSha256() {

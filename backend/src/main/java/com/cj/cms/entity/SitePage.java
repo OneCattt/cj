@@ -51,6 +51,9 @@ public class SitePage {
     /** 当前线上发布版本号，0 表示尚未发布 */
     private Integer publishedVersionNo;
 
+    /** 草稿乐观锁版本号，每次保存草稿递增，用于防止旧窗口或延迟请求覆盖新修改（#24） */
+    private Integer draftVersion;
+
     /** 最近一次发布时间（UTC），未发布时为空 */
     private LocalDateTime lastPublishedTime;
 
@@ -167,6 +170,14 @@ public class SitePage {
 
     public void setPublishedVersionNo(Integer publishedVersionNo) {
         this.publishedVersionNo = publishedVersionNo;
+    }
+
+    public Integer getDraftVersion() {
+        return draftVersion;
+    }
+
+    public void setDraftVersion(Integer draftVersion) {
+        this.draftVersion = draftVersion;
     }
 
     public LocalDateTime getLastPublishedTime() {

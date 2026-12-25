@@ -11,11 +11,13 @@ import com.cj.cms.dto.PublicSitePageResponse;
 import com.cj.cms.dto.PublishProductResponse;
 import com.cj.cms.entity.MediaAsset;
 import com.cj.cms.entity.Site;
+import com.cj.cms.entity.SiteArticle;
 import com.cj.cms.entity.SitePage;
 import com.cj.cms.entity.SiteProduct;
 import com.cj.cms.entity.SiteProductCategory;
 import com.cj.cms.entity.SiteProductVersion;
 import com.cj.cms.mapper.MediaAssetMapper;
+import com.cj.cms.mapper.SiteArticleMapper;
 import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.SitePageMapper;
 import com.cj.cms.mapper.SiteProductCategoryMapper;
@@ -61,7 +63,9 @@ public class ProductPublishService {
     private final SiteProductMapper siteProductMapper;
     private final SiteProductCategoryMapper categoryMapper;
     private final SiteProductVersionMapper siteProductVersionMapper;
+    private final SiteArticleMapper siteArticleMapper;
     private final MediaAssetMapper mediaAssetMapper;
+    private final WorkspaceMediaService workspaceMediaService;
     private final SystemAuditLogService auditLogService;
     private final CjProperties cjProperties;
     private final TransactionTemplate transactionTemplate;
@@ -73,7 +77,9 @@ public class ProductPublishService {
             SiteProductMapper siteProductMapper,
             SiteProductCategoryMapper categoryMapper,
             SiteProductVersionMapper siteProductVersionMapper,
+            SiteArticleMapper siteArticleMapper,
             MediaAssetMapper mediaAssetMapper,
+            WorkspaceMediaService workspaceMediaService,
             SystemAuditLogService auditLogService,
             CjProperties cjProperties,
             TransactionTemplate transactionTemplate,
@@ -84,7 +90,9 @@ public class ProductPublishService {
         this.siteProductMapper = siteProductMapper;
         this.categoryMapper = categoryMapper;
         this.siteProductVersionMapper = siteProductVersionMapper;
+        this.siteArticleMapper = siteArticleMapper;
         this.mediaAssetMapper = mediaAssetMapper;
+        this.workspaceMediaService = workspaceMediaService;
         this.auditLogService = auditLogService;
         this.cjProperties = cjProperties;
         this.transactionTemplate = transactionTemplate;
@@ -418,22 +426,20 @@ public class ProductPublishService {
                 .filter(s -> s != null && s.images() != null)
                 .anyMatch(s -> s.images().stream().anyMatch(img -> targetAssetId.equals(img.assetId())));
 
-        if (!referencedByPublishedProduct) {
-            throw BusinessException.notFound("图片尚未随产品发布");
+        boolean referencedByPublishedArticle = !referencedByPublishedProduct && siteArticleMapper.selectList(
+                new LambdaQueryWrapper<SiteArticle>()
+                        .eq(SiteArticle::getSiteId, site.getId())
+                        .eq(SiteArticle::getPublishStatus, STATUS_PUBLISHED)
+                        .isNotNull(SiteArticle::getPublishedSnapshotJson)
+        ).stream().anyMatch(a -> a.getPublishedSnapshotJson() != null
+                && a.getPublishedSnapshotJson().contains("\"" + targetAssetId + "\""));
+
+        if (!referencedByPublishedProduct && !referencedByPublishedArticle) {
+            throw BusinessException.notFound("图片尚未随产品或文章发布");
         }
 
-        Path path = resolveSafePath(asset.getStorageKey());
-        if (!Files.exists(path)) {
-            log.error("公开媒体底层文件缺失: siteId={}, assetId={}, storageKey={}",
-                    site.getId(), asset.getId(), asset.getStorageKey());
-            throw BusinessException.notFound("图片文件不存在");
-        }
-        try {
-            return new WorkspaceMediaService.LoadedMedia(asset, Files.readAllBytes(path));
-        } catch (IOException ex) {
-            log.error("读取公开媒体文件失败: siteId={}, assetId={}", site.getId(), asset.getId(), ex);
-            throw new IllegalStateException("读取图片失败", ex);
-        }
+        // 前台优先加载派生压缩图，保留原图用于后台管理与裁剪（Issue #20 · Q54）
+        return workspaceMediaService.loadPublicMediaVariant(asset, true);
     }
 
     /**
@@ -464,6 +470,14 @@ public class ProductPublishService {
         }
         if (hasPublishedProducts && !navMap.containsKey("/products")) {
             navMap.put("/products", new PublicSitePageResponse.NavItem("Products", "/products"));
+        }
+        Long publishedArticleCount = siteArticleMapper.selectCount(
+                new LambdaQueryWrapper<SiteArticle>()
+                        .eq(SiteArticle::getSiteId, siteId)
+                        .eq(SiteArticle::getPublishStatus, STATUS_PUBLISHED)
+        );
+        if (publishedArticleCount != null && publishedArticleCount > 0 && !navMap.containsKey("/articles")) {
+            navMap.put("/articles", new PublicSitePageResponse.NavItem("Articles", "/articles"));
         }
         return new ArrayList<>(navMap.values());
     }

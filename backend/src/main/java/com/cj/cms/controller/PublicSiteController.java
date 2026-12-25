@@ -2,9 +2,12 @@ package com.cj.cms.controller;
 
 import com.cj.cms.common.ApiResponse;
 import com.cj.cms.dto.PlatformBrandResponse;
+import com.cj.cms.dto.PublicArticleDetailResponse;
+import com.cj.cms.dto.PublicArticleListResponse;
 import com.cj.cms.dto.PublicContactFormResponse;
 import com.cj.cms.dto.PublicProductDetailResponse;
 import com.cj.cms.dto.PublicProductListResponse;
+import com.cj.cms.dto.PublicRedirectLookupResponse;
 import com.cj.cms.dto.PublicSitePageResponse;
 import com.cj.cms.dto.SubmitInquiryRequest;
 import com.cj.cms.dto.SubmitInquiryResponse;
@@ -13,6 +16,8 @@ import com.cj.cms.service.ProductPublishService;
 import com.cj.cms.service.SiteFormService;
 import com.cj.cms.service.SiteInquiryService;
 import com.cj.cms.service.SitePagePublishService;
+import com.cj.cms.service.SiteThemeAndRedirectService;
+import com.cj.cms.service.WorkspaceArticleService;
 import com.cj.cms.service.WorkspaceMediaService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -41,19 +46,25 @@ public class PublicSiteController {
     private final SiteInquiryService siteInquiryService;
     private final BrandSettingsService brandSettingsService;
     private final SiteFormService siteFormService;
+    private final WorkspaceArticleService workspaceArticleService;
+    private final SiteThemeAndRedirectService themeAndRedirectService;
 
     public PublicSiteController(
             SitePagePublishService sitePagePublishService,
             ProductPublishService productPublishService,
             SiteInquiryService siteInquiryService,
             BrandSettingsService brandSettingsService,
-            SiteFormService siteFormService
+            SiteFormService siteFormService,
+            WorkspaceArticleService workspaceArticleService,
+            SiteThemeAndRedirectService themeAndRedirectService
     ) {
         this.sitePagePublishService = sitePagePublishService;
         this.productPublishService = productPublishService;
         this.siteInquiryService = siteInquiryService;
         this.brandSettingsService = brandSettingsService;
         this.siteFormService = siteFormService;
+        this.workspaceArticleService = workspaceArticleService;
+        this.themeAndRedirectService = themeAndRedirectService;
     }
 
     /**
@@ -64,6 +75,36 @@ public class PublicSiteController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok(brandSettingsService.getPlatformBrand()));
+    }
+
+    /**
+     * 按访问域名与路径解析 301/302 重定向规则（Issue #27）。
+     * 当 {@code format=json} 时返回 200 JSON 供 Next.js Middleware 执行精确跳转；否则直接返回 HTTP 301/302 与 Location 头。
+     */
+    @GetMapping("/redirects")
+    public ResponseEntity<?> resolveRedirect(
+            @RequestParam(name = "host", required = false) String host,
+            @RequestParam(name = "path", required = false, defaultValue = "/") String path,
+            @RequestParam(name = "format", required = false) String format,
+            HttpServletRequest request
+    ) {
+        String effectiveHost = resolveEffectiveHost(host, request);
+        var match = themeAndRedirectService.resolvePublicRedirect(effectiveHost, path);
+        if (match.isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        PublicRedirectLookupResponse redirect = match.get();
+        if ("json".equalsIgnoreCase(format)) {
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                    .body(ApiResponse.ok(redirect));
+        }
+        return ResponseEntity.status(redirect.getStatusCode())
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.LOCATION, redirect.getTargetPath())
+                .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                .build();
     }
 
     /**
@@ -126,7 +167,46 @@ public class PublicSiteController {
     }
 
     /**
-     * 按访问域名受控读取已发布产品引用的公开图片，未发布产品图片返回 404（Q11、Q48、Q49）。
+     * 按访问域名与分类/标签/分页参数查询已发布文章列表（Issue #22）。
+     */
+    @GetMapping("/articles")
+    public ResponseEntity<ApiResponse<PublicArticleListResponse>> resolveArticles(
+            @RequestParam(name = "host", required = false) String host,
+            @RequestParam(name = "category", required = false) String category,
+            @RequestParam(name = "tag", required = false) String tag,
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "pageSize", defaultValue = "12") int pageSize,
+            HttpServletRequest request
+    ) {
+        String effectiveHost = resolveEffectiveHost(host, request);
+        PublicArticleListResponse articles = workspaceArticleService.resolvePublicArticles(
+                effectiveHost, category, tag, page, pageSize
+        );
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                .body(ApiResponse.ok(articles));
+    }
+
+    /**
+     * 按访问域名与 slug 查询已发布文章详情（草稿文章返回 404，Issue #22）。
+     */
+    @GetMapping("/articles/{slug}")
+    public ResponseEntity<ApiResponse<PublicArticleDetailResponse>> resolveArticleDetail(
+            @PathVariable String slug,
+            @RequestParam(name = "host", required = false) String host,
+            HttpServletRequest request
+    ) {
+        String effectiveHost = resolveEffectiveHost(host, request);
+        PublicArticleDetailResponse detail = workspaceArticleService.resolvePublicArticleDetail(effectiveHost, slug);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                .body(ApiResponse.ok(detail));
+    }
+
+    /**
+     * 按访问域名受控读取已发布产品或文章引用的公开图片（默认返回派生压缩图，Issues #5、#20、#22）。
      */
     @GetMapping("/media/{assetId}")
     public ResponseEntity<byte[]> getPublicMedia(
@@ -136,11 +216,12 @@ public class PublicSiteController {
     ) {
         String effectiveHost = resolveEffectiveHost(host, request);
         WorkspaceMediaService.LoadedMedia loaded = productPublishService.loadPublicProductMedia(effectiveHost, assetId);
-        MediaType mediaType = MediaType.parseMediaType(loaded.asset().getContentType());
+        MediaType mediaType = MediaType.parseMediaType(loaded.contentType());
         return ResponseEntity.ok()
                 .contentType(mediaType)
                 .cacheControl(CacheControl.noStore())
                 .header("X-Content-Type-Options", "nosniff")
+                .header("X-Media-Variant", loaded.variant())
                 .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
                 .body(loaded.bytes());
     }

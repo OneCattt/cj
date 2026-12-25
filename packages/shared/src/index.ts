@@ -1,3 +1,15 @@
+export {
+  BLOCK_CATALOG,
+  BLOCK_CATALOG_MAP,
+  BLOCK_CATEGORY_LABELS,
+  createBlockFromCatalog,
+} from './block-catalog';
+export type {
+  BlockCatalogItem,
+  BlockCategoryKey,
+  BlockEditableField,
+} from './block-catalog';
+
 export interface ApiResponse<T> {
   code: number;
   message: string;
@@ -64,11 +76,17 @@ export interface SiteTemplateResponse {
   industry: string;
   description: string;
   defaultTemplate: boolean;
+  templateVersion?: number;
+  status?: 'ACTIVE' | 'DISABLED';
+  themeConfigJson?: string;
+  pagesSnapshotJson?: string;
+  updateTime?: string;
 }
 
 export interface CreateSiteRequest {
   name: string;
   templateCode?: string;
+  templateVersion?: number;
   defaultLanguage?: string;
   timezone?: string;
   requestKey?: string;
@@ -123,6 +141,7 @@ export interface SitePageDraftResponse {
   home: boolean;
   publishStatus: 'DRAFT' | 'PUBLISHED';
   publishedVersionNo: number;
+  draftVersion: number;
   draftBlocksJson: string;
   lastPublishedTime: string | null;
   updateTime: string;
@@ -131,6 +150,161 @@ export interface SitePageDraftResponse {
 export interface UpdateSitePageDraftRequest {
   title: string;
   draftBlocksJson: string;
+  expectedDraftVersion?: number;
+}
+
+export interface CreateSitePageRequest {
+  title: string;
+  path: string;
+  draftBlocksJson?: string;
+}
+
+export interface SiteThemePresetResponse {
+  id: string;
+  siteId: string;
+  name: string;
+  themeConfigJson: string;
+  active: boolean;
+  updateTime: string;
+}
+
+export interface SaveThemePresetRequest {
+  name: string;
+  themeConfigJson: string;
+}
+
+export interface SiteRedirectResponse {
+  id: string;
+  siteId: string;
+  sourcePath: string;
+  targetPath: string;
+  statusCode: 301 | 302;
+  createTime: string;
+}
+
+export interface CreateSiteRedirectRequest {
+  sourcePath: string;
+  targetPath: string;
+  statusCode: 301 | 302;
+}
+
+export interface PublicRedirectLookupResponse {
+  sourcePath: string;
+  targetPath: string;
+  statusCode: 301 | 302;
+}
+
+export interface SitePublishPendingItem {
+  entityType: string;
+  entityId: string;
+  title: string;
+  pathOrSlug: string;
+  publishStatus: string;
+  updateTime: string;
+}
+
+export interface SitePublishDependencyItem {
+  entityType: string;
+  entityId: string;
+  title: string;
+  referencedByPagePath: string;
+  reason: string;
+  blocking: boolean;
+}
+
+export interface SitePublishCheckResponse {
+  siteId: string;
+  siteName: string;
+  totalPendingCount: number;
+  pendingPages: SitePublishPendingItem[];
+  pendingProducts: SitePublishPendingItem[];
+  pendingArticles: SitePublishPendingItem[];
+  pendingSharedBlocks: SitePublishPendingItem[];
+  pendingForms: SitePublishPendingItem[];
+  pendingBrand: boolean;
+  unpublishedDependencies: SitePublishDependencyItem[];
+  latestReleaseNo: number;
+}
+
+export interface SiteReleaseResponse {
+  id: string;
+  siteId: string;
+  releaseNo: number;
+  releaseNote: string;
+  publishedPageCount: number;
+  publishedProductCount: number;
+  publishedArticleCount: number;
+  createTime: string;
+}
+
+export interface ContentVersionItemResponse {
+  id: string;
+  versionNo: number;
+  title: string;
+  pathOrSlug: string;
+  currentOnline: boolean;
+  createTime: string;
+}
+
+export interface ProductReferenceItem {
+  pageId: string;
+  pageTitle: string;
+  pagePath: string;
+  blockId: string;
+  blockType: string;
+  scope: 'PUBLISHED' | 'DRAFT';
+  soleProduct: boolean;
+}
+
+export interface ProductReferenceCheckResponse {
+  productId: string;
+  productName: string;
+  productSlug: string;
+  publishStatus: string;
+  references: ProductReferenceItem[];
+  removedEmptyBlockCount: number;
+  updatedBlockCount: number;
+}
+
+export interface SiteSharedBlockResponse {
+  id: string;
+  siteId: string;
+  slotKey: 'header' | 'footer';
+  name: string;
+  draftConfigJson: string;
+  publishedConfigJson: string | null;
+  publishStatus: 'DRAFT' | 'PUBLISHED';
+  publishedVersionNo: number;
+  lastPublishedTime: string | null;
+  updateTime: string;
+}
+
+export interface PageSharedOverrideResponse {
+  pageId: string;
+  slotKey: 'header' | 'footer';
+  overrideMode: 'FOLLOW' | 'HIDDEN' | 'DETACHED';
+  detachedConfigJson: string | null;
+}
+
+export interface WorkspaceSavedBlockResponse {
+  id: string;
+  workspaceId: string;
+  sourceSiteId: string | null;
+  name: string;
+  category: string;
+  blockType: string;
+  blockJson: string;
+  previewSummary: string;
+  requiresRebind: boolean;
+  rebindHints: string[];
+  updateTime: string;
+}
+
+export interface CopySiteThemeResponse {
+  createdPreset: SiteThemePresetResponse;
+  targetDomainPreserved: string;
+  copiedMediaAssetIds: string[];
+  rebindPrompts: string[];
 }
 
 export interface PublishPageResponse {
@@ -235,7 +409,12 @@ export interface PublicSitePageResponse {
   lastPublishedTime: string | null;
   navPages: PublicNavItem[];
   featuredProducts?: PublicProductSummaryItem[];
+  featuredArticles?: PublicArticleSummaryItem[];
   contactForm?: PublicContactFormResponse | null;
+  sharedHeaderJson?: string | null;
+  sharedHeaderHidden?: boolean;
+  sharedFooterJson?: string | null;
+  sharedFooterHidden?: boolean;
 }
 
 export interface PublishProductResponse {
@@ -391,20 +570,201 @@ export interface SiteThemeConfig {
   surfaceColor: string;
 }
 
+export type EditorDevice = 'desktop' | 'tablet' | 'mobile';
+
+export type BlockAspectRatio = 'auto' | '16/9' | '4/3' | '1/1' | '3/4';
+
+export interface DeviceBlockStyle {
+  fontSize?: number;
+  paddingY?: number;
+  columns?: number;
+  aspectRatio?: BlockAspectRatio;
+  hidden?: boolean;
+}
+
+export interface ResponsiveBlockStyles {
+  desktop?: DeviceBlockStyle;
+  tablet?: DeviceBlockStyle;
+  mobile?: DeviceBlockStyle;
+}
+
+export interface ResolvedBlockStyle {
+  fontSize: number;
+  paddingY: number;
+  columns: number;
+  aspectRatio: BlockAspectRatio;
+  hidden: boolean;
+}
+
 export interface PageBlock {
   id: string;
   type: string;
   props?: Record<string, unknown>;
+  styles?: ResponsiveBlockStyles;
 }
 
 export interface MediaAssetResponse {
   id: string;
   siteId: string | null;
+  siteName?: string;
+  folderName?: string;
   originalName: string;
   contentType: string;
   fileSizeBytes: number;
+  hasCompressedVariant?: boolean;
+  compressedSizeBytes?: number;
+  width?: number | null;
+  height?: number | null;
+  cropJson?: string | null;
+  referenceCount?: number;
+  newlyCreated?: boolean;
   contentPath: string;
+  compressedContentPath?: string;
   createTime: string;
+}
+
+export interface WorkspaceMediaLibraryResponse {
+  usedStorageBytes: number;
+  maxStorageBytes: number;
+  folders: string[];
+  items: MediaAssetResponse[];
+}
+
+export interface MediaReferenceItemResponse {
+  refType: 'PRODUCT_DRAFT' | 'PRODUCT_PUBLISHED' | 'ARTICLE_DRAFT' | 'ARTICLE_PUBLISHED' | string;
+  siteId: string;
+  siteName: string;
+  targetId: string;
+  targetTitle: string;
+}
+
+export interface BatchMediaUploadItem {
+  index: number;
+  originalName: string;
+  success: boolean;
+  asset?: MediaAssetResponse | null;
+  errorMessage?: string | null;
+}
+
+export interface BatchMediaUploadResponse {
+  total: number;
+  successCount: number;
+  failedCount: number;
+  items: BatchMediaUploadItem[];
+}
+
+export interface SaveArticleDraftRequest {
+  title: string;
+  summary?: string;
+  categoryName?: string;
+  tags?: string[];
+  coverImageAssetId?: string | null;
+  bodyContent?: string;
+  bodyMediaAssetIds?: string[];
+  requestKey?: string;
+  expectedVersion?: number;
+}
+
+export interface ArticleSummaryResponse {
+  id: string;
+  siteId: string;
+  slug: string;
+  title: string;
+  summary: string;
+  categoryName: string;
+  tags: string[];
+  coverImageAssetId: string | null;
+  coverImageContentPath: string | null;
+  publishStatus: 'DRAFT' | 'PUBLISHED';
+  publishedVersionNo: number;
+  version: number;
+  lastPublishedTime: string | null;
+  updateTime: string;
+}
+
+export interface ArticleDetailResponse {
+  id: string;
+  siteId: string;
+  siteName: string;
+  testDomain: string;
+  slug: string;
+  title: string;
+  summary: string;
+  categoryName: string;
+  tags: string[];
+  coverImageAssetId: string | null;
+  coverImageContentPath: string | null;
+  bodyContent: string;
+  bodyMediaAssetIds: string[];
+  publishStatus: 'DRAFT' | 'PUBLISHED';
+  publishedVersionNo: number;
+  version: number;
+  newlyCreated: boolean;
+  lastPublishedTime: string | null;
+  updateTime: string;
+}
+
+export interface PublishArticleResponse {
+  articleId: string;
+  siteId: string;
+  slug: string;
+  testDomain: string;
+  publicPath: string;
+  publishedVersionNo: number;
+  publishedTime: string;
+}
+
+export interface PublicArticleSummaryItem {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  categoryName: string;
+  tags: string[];
+  coverImageUrl: string | null;
+  publishedVersionNo: number;
+  lastPublishedTime: string | null;
+}
+
+export interface PublicArticleListResponse {
+  siteId: string;
+  siteName: string;
+  host: string;
+  defaultLanguage: string;
+  timezone: string;
+  themeConfigJson: string;
+  siteBrandJson?: string | null;
+  navPages: PublicNavItem[];
+  page: number;
+  pageSize: number;
+  total: number;
+  activeCategory: string;
+  activeTag: string;
+  categories: ProductCategoryResponse[];
+  availableTags: string[];
+  articles: PublicArticleSummaryItem[];
+}
+
+export interface PublicArticleDetailResponse {
+  siteId: string;
+  siteName: string;
+  host: string;
+  defaultLanguage: string;
+  timezone: string;
+  themeConfigJson: string;
+  siteBrandJson?: string | null;
+  navPages: PublicNavItem[];
+  articleId: string;
+  slug: string;
+  title: string;
+  summary: string;
+  categoryName: string;
+  tags: string[];
+  coverImageUrl: string | null;
+  bodyContent: string;
+  bodyImageUrls: string[];
+  publishedVersionNo: number;
+  lastPublishedTime: string | null;
 }
 
 export interface ProductImageItem {
@@ -821,6 +1181,44 @@ export function parseThemeConfig(rawJson: string | null | undefined): SiteThemeC
   }
 }
 
+const VALID_ASPECT_RATIOS: BlockAspectRatio[] = ['auto', '16/9', '4/3', '1/1', '3/4'];
+
+function parseDeviceStyle(raw: unknown): DeviceBlockStyle | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: DeviceBlockStyle = {};
+  if (typeof obj.fontSize === 'number' && Number.isFinite(obj.fontSize)) {
+    out.fontSize = Math.max(12, Math.min(84, Math.round(obj.fontSize)));
+  }
+  if (typeof obj.paddingY === 'number' && Number.isFinite(obj.paddingY)) {
+    out.paddingY = Math.max(0, Math.min(180, Math.round(obj.paddingY)));
+  }
+  if (typeof obj.columns === 'number' && Number.isFinite(obj.columns)) {
+    out.columns = Math.max(1, Math.min(4, Math.round(obj.columns)));
+  }
+  if (typeof obj.aspectRatio === 'string' && VALID_ASPECT_RATIOS.includes(obj.aspectRatio as BlockAspectRatio)) {
+    out.aspectRatio = obj.aspectRatio as BlockAspectRatio;
+  }
+  if (typeof obj.hidden === 'boolean') {
+    out.hidden = obj.hidden;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function parseResponsiveStyles(raw: unknown): ResponsiveBlockStyles | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const desktop = parseDeviceStyle(obj.desktop);
+  const tablet = parseDeviceStyle(obj.tablet);
+  const mobile = parseDeviceStyle(obj.mobile);
+  if (!desktop && !tablet && !mobile) return undefined;
+  const styles: ResponsiveBlockStyles = {};
+  if (desktop) styles.desktop = desktop;
+  if (tablet) styles.tablet = tablet;
+  if (mobile) styles.mobile = mobile;
+  return styles;
+}
+
 export function parseBlocksJson(rawJson: string | null | undefined): PageBlock[] {
   if (!rawJson) return [];
   try {
@@ -828,13 +1226,182 @@ export function parseBlocksJson(rawJson: string | null | undefined): PageBlock[]
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((item): item is PageBlock => Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.type === 'string'))
-      .map((item) => ({
-        id: item.id,
-        type: item.type,
-        props: item.props && typeof item.props === 'object' && !Array.isArray(item.props) ? (item.props as Record<string, unknown>) : {},
-      }));
+      .map((item) => {
+        const styles = parseResponsiveStyles(item.styles);
+        const block: PageBlock = {
+          id: item.id,
+          type: item.type,
+          props: item.props && typeof item.props === 'object' && !Array.isArray(item.props) ? (item.props as Record<string, unknown>) : {},
+        };
+        if (styles) {
+          block.styles = styles;
+        }
+        return block;
+      });
   } catch {
     return [];
+  }
+}
+
+/**
+ * 去除输入文本中的脚本标签与危险内联事件，保证画布与展示站均不会执行自定义脚本（#23）。
+ */
+export function sanitizeBlockText(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<\/?(script|iframe|object|embed|style)\b[^>]*>/gi, '')
+    .replace(/\bon[a-z]{2,}\s*=/gi, '');
+}
+
+/**
+ * 获取区块在指定设备上的解析后样式（各端独立，互不覆盖，#25）。
+ */
+export function resolveBlockDeviceStyle(block: PageBlock, device: EditorDevice): ResolvedBlockStyle {
+  const isHero = block.type === 'hero-banner';
+  const isGrid = block.type === 'product-grid' || block.type === 'product-catalog';
+
+  const defaults: Record<EditorDevice, ResolvedBlockStyle> = {
+    desktop: {
+      fontSize: isHero ? 44 : 28,
+      paddingY: isHero ? 80 : 56,
+      columns: isGrid ? 3 : 1,
+      aspectRatio: isGrid ? '4/3' : 'auto',
+      hidden: false,
+    },
+    tablet: {
+      fontSize: isHero ? 36 : 24,
+      paddingY: isHero ? 60 : 44,
+      columns: isGrid ? 2 : 1,
+      aspectRatio: isGrid ? '4/3' : 'auto',
+      hidden: false,
+    },
+    mobile: {
+      fontSize: isHero ? 28 : 20,
+      paddingY: isHero ? 44 : 32,
+      columns: 1,
+      aspectRatio: isGrid ? '4/3' : 'auto',
+      hidden: false,
+    },
+  };
+
+  const base = defaults[device];
+  const override = block.styles?.[device];
+  return {
+    fontSize: override?.fontSize ?? base.fontSize,
+    paddingY: override?.paddingY ?? base.paddingY,
+    columns: override?.columns ?? base.columns,
+    aspectRatio: override?.aspectRatio ?? base.aspectRatio,
+    hidden: override?.hidden ?? base.hidden,
+  };
+}
+
+/**
+ * 为展示站生成严格校验后的三端响应式样式表（画布与展示站共享同一解析规则，#23、#25）。
+ */
+export function buildResponsiveBlockCss(blocks: PageBlock[]): string {
+  const desktopRules: string[] = [];
+  const tabletRules: string[] = [];
+  const mobileRules: string[] = [];
+
+  for (const block of blocks) {
+    const safeId = block.id.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeId) continue;
+    const sel = `[data-block-id="${safeId}"]`;
+    const d = resolveBlockDeviceStyle(block, 'desktop');
+    const t = resolveBlockDeviceStyle(block, 'tablet');
+    const m = resolveBlockDeviceStyle(block, 'mobile');
+
+    desktopRules.push(
+      `${sel}{display:${d.hidden ? 'none' : 'block'};padding-top:${d.paddingY}px;padding-bottom:${d.paddingY}px;}`,
+      `${sel} [data-block-heading]{font-size:${d.fontSize}px;}`,
+      `${sel} [data-block-grid]{grid-template-columns:repeat(${d.columns},minmax(0,1fr));}`,
+      `${sel} [data-block-media]{aspect-ratio:${d.aspectRatio};}`
+    );
+    tabletRules.push(
+      `${sel}{display:${t.hidden ? 'none' : 'block'};padding-top:${t.paddingY}px;padding-bottom:${t.paddingY}px;}`,
+      `${sel} [data-block-heading]{font-size:${t.fontSize}px;}`,
+      `${sel} [data-block-grid]{grid-template-columns:repeat(${t.columns},minmax(0,1fr));}`,
+      `${sel} [data-block-media]{aspect-ratio:${t.aspectRatio};}`
+    );
+    mobileRules.push(
+      `${sel}{display:${m.hidden ? 'none' : 'block'};padding-top:${m.paddingY}px;padding-bottom:${m.paddingY}px;}`,
+      `${sel} [data-block-heading]{font-size:${m.fontSize}px;}`,
+      `${sel} [data-block-grid]{grid-template-columns:repeat(${m.columns},minmax(0,1fr));}`,
+      `${sel} [data-block-media]{aspect-ratio:${m.aspectRatio};}`
+    );
+  }
+
+  return [
+    desktopRules.join('\n'),
+    `@media (max-width: 1024px) {\n${tabletRules.join('\n')}\n}`,
+    `@media (max-width: 767px) {\n${mobileRules.join('\n')}\n}`,
+  ].join('\n');
+}
+
+/**
+ * 创建可插入画布的标准区块模板（#23、#24）。
+ */
+export function createDefaultBlock(type: string): PageBlock {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  switch (type) {
+    case 'hero-banner':
+      return {
+        id: `hero-${suffix}`,
+        type: 'hero-banner',
+        props: {
+          headline: 'Precision Industrial Solutions for Global Buyers',
+          subheadline: 'Factory-direct OEM/ODM manufacturing with ISO-certified quality control and fast global lead times.',
+          ctaText: 'Request a Quote',
+          ctaHref: '/contact',
+        },
+      };
+    case 'product-grid':
+      return {
+        id: `products-${suffix}`,
+        type: 'product-grid',
+        props: {
+          title: 'Featured Products',
+          limit: 6,
+        },
+      };
+    case 'brand-story':
+      return {
+        id: `story-${suffix}`,
+        type: 'brand-story',
+        props: {
+          title: 'Why Partner With Our Factory',
+          summary: 'Over 15 years of export manufacturing experience serving B2B distributors across Europe, North America, and APAC.',
+        },
+      };
+    case 'contact-cta':
+      return {
+        id: `cta-${suffix}`,
+        type: 'contact-cta',
+        props: {
+          title: 'Need Custom Specifications or Bulk Pricing?',
+          buttonText: 'Contact Sales Team',
+          buttonHref: '/contact',
+        },
+      };
+    case 'inquiry-form':
+      return {
+        id: `inquiry-${suffix}`,
+        type: 'inquiry-form',
+        props: {
+          title: 'Send an Inquiry',
+          submitText: 'Submit Inquiry',
+        },
+      };
+    default:
+      return {
+        id: `block-${suffix}`,
+        type,
+        props: {
+          title: 'New Section',
+          summary: 'Add section content here.',
+        },
+      };
   }
 }
 

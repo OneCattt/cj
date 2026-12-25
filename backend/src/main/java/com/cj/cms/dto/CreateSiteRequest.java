@@ -17,6 +17,9 @@ public class CreateSiteRequest {
     @Size(max = 64, message = "模板编码长度不能超过 64 个字符")
     private String templateCode;
 
+    /** 可选指定模板版本号；留空时使用模板当前最新版本（Issue #44） */
+    private Integer templateVersion;
+
     /** 访客站默认语言代码，可为空；默认 en（Q59） */
     @Size(max = 16, message = "默认语言代码长度不能超过 16 个字符")
     private String defaultLanguage;
@@ -43,6 +46,14 @@ public class CreateSiteRequest {
 
     public void setTemplateCode(String templateCode) {
         this.templateCode = templateCode;
+    }
+
+    public Integer getTemplateVersion() {
+        return templateVersion;
+    }
+
+    public void setTemplateVersion(Integer templateVersion) {
+        this.templateVersion = templateVersion;
     }
 
     public String getDefaultLanguage() {

@@ -1,2 +1,40 @@
-# cj
-愁姐的想法
+# CJ CMS 1.0
+
+外贸独立站建站平台单仓库（Q45–Q52）。
+
+## 仓库结构
+
+- `backend/`：Java 21 LTS + Spring Boot 3.5 + MyBatis-Plus + MySQL 8.4 + Redis + Flyway
+- `apps/admin/`：平台管理后台（Vite + React + TypeScript + Tailwind CSS）
+- `apps/workspace/`：客户工作台与设计器（Vite + React + TypeScript + Tailwind CSS）
+- `apps/website/`：访客站渲染服务（Next.js + React + TypeScript）
+- `packages/shared/`：前端共享类型与请求工具（`@cj/shared`）
+- `deploy/`：Docker Compose 与 Caddy 部署配置
+
+## 本地开发与验证
+
+### 后端测试
+
+```bash
+cd backend
+mvn test -DskipTests=false -Dmaven.test.skip=false
+```
+
+### 前端安装与构建
+
+```bash
+pnpm install
+pnpm build:all
+```
+
+### Docker Compose 启动
+
+```bash
+cp deploy/.env.example deploy/.env
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+```
+
+默认本地端口（可在 `deploy/.env` 中替换为受控域名，由 Caddy 自动管理 HTTPS）：
+- 平台管理后台：`http://localhost:8081`（默认管理员 `admin` / `Admin@123456`）
+- 客户工作台：`http://localhost:8082`
+- 访客站：`http://localhost:8083`

@@ -1,0 +1,62 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: cj-cms-backend
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/cj_cms?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DB_USERNAME:cj_cms}
+    password: ${DB_PASSWORD:cj_cms_dev_pass}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3s
+  jackson:
+    time-zone: UTC
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: assign_id
+      logic-delete-field: isDeleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  health:
+    redis:
+      enabled: ${REDIS_HEALTH_ENABLED:false}
+
+cj:
+  brand:
+    name: ${CJ_BRAND_NAME:CJ CMS}
+  site:
+    test-domain-suffix: ${CJ_TEST_DOMAIN_SUFFIX:preview.cj-cms.local}
+  security:
+    jwt-secret: ${CJ_JWT_SECRET:cj-cms-dev-jwt-secret-key-please-override-in-production-2026}
+    jwt-expiration-seconds: ${CJ_JWT_EXPIRATION_SECONDS:604800}
+    cors-allowed-origins: ${CJ_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:3000}
+  bootstrap:
+    admin-username: ${CJ_BOOTSTRAP_ADMIN_USERNAME:admin}
+    admin-password: ${CJ_BOOTSTRAP_ADMIN_PASSWORD:Admin@123456}
+    admin-display-name: ${CJ_BOOTSTRAP_ADMIN_DISPLAY_NAME:平台管理员}
+  workspace-defaults:
+    max-sites: 1
+    max-storage-bytes: 5368709120
+    max-domains-per-site: 3
+    max-languages-per-site: 5
+    initial-ai-credits: 1000

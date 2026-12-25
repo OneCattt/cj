@@ -1,0 +1,26 @@
+{$ADMIN_SITE_ADDRESS::8081} {
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	handle {
+		reverse_proxy admin:80
+	}
+}
+
+{$WORKSPACE_SITE_ADDRESS::8082} {
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	handle {
+		reverse_proxy workspace:80
+	}
+}
+
+{$WEBSITE_SITE_ADDRESS::8083} {
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	handle {
+		reverse_proxy website:3000
+	}
+}

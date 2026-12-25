@@ -1,0 +1,119 @@
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-cj_root_dev_pass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-cj_cms}
+      MYSQL_USER: ${MYSQL_USER:-cj_cms}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-cj_cms_dev_pass}
+      TZ: UTC
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-cj_root_dev_pass}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: >
+      sh -c 'if [ -n "$REDIS_PASSWORD" ]; then redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"; else redis-server --appendonly yes; fi'
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-cj_cms}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USERNAME: ${MYSQL_USER:-cj_cms}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-cj_cms_dev_pass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_HEALTH_ENABLED: "true"
+      CJ_BRAND_NAME: ${CJ_BRAND_NAME:-CJ CMS}
+      CJ_TEST_DOMAIN_SUFFIX: ${CJ_TEST_DOMAIN_SUFFIX:-preview.cj-cms.local}
+      CJ_JWT_SECRET: ${CJ_JWT_SECRET:-cj-cms-dev-jwt-secret-key-please-override-in-production-2026}
+      CJ_JWT_EXPIRATION_SECONDS: ${CJ_JWT_EXPIRATION_SECONDS:-604800}
+      CJ_CORS_ALLOWED_ORIGINS: ${CJ_CORS_ALLOWED_ORIGINS:-http://localhost:8081,http://localhost:8082,http://localhost:8083}
+      CJ_BOOTSTRAP_ADMIN_USERNAME: ${CJ_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      CJ_BOOTSTRAP_ADMIN_PASSWORD: ${CJ_BOOTSTRAP_ADMIN_PASSWORD:-Admin@123456}
+      CJ_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${CJ_BOOTSTRAP_ADMIN_DISPLAY_NAME:-平台管理员}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  admin:
+    build:
+      context: ..
+      dockerfile: apps/admin/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  workspace:
+    build:
+      context: ..
+      dockerfile: apps/workspace/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  website:
+    build:
+      context: ..
+      dockerfile: apps/website/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - admin
+      - workspace
+      - website
+    environment:
+      ADMIN_SITE_ADDRESS: ${ADMIN_SITE_ADDRESS:-:8081}
+      WORKSPACE_SITE_ADDRESS: ${WORKSPACE_SITE_ADDRESS:-:8082}
+      WEBSITE_SITE_ADDRESS: ${WEBSITE_SITE_ADDRESS:-:8083}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8081:8081"
+      - "8082:8082"
+      - "8083:8083"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  mysql_data:
+  redis_data:
+  caddy_data:
+  caddy_config:

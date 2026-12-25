@@ -1,0 +1,16 @@
+{
+  "name": "cj-cms-monorepo",
+  "private": true,
+  "packageManager": "pnpm@10.32.1",
+  "scripts": {
+    "dev:admin": "pnpm --filter @cj/admin dev",
+    "dev:workspace": "pnpm --filter @cj/workspace dev",
+    "dev:website": "pnpm --filter @cj/website dev",
+    "build:shared": "pnpm --filter @cj/shared build",
+    "build:admin": "pnpm --filter @cj/shared build && pnpm --filter @cj/admin build",
+    "build:workspace": "pnpm --filter @cj/shared build && pnpm --filter @cj/workspace build",
+    "build:website": "pnpm --filter @cj/shared build && pnpm --filter @cj/website build",
+    "build:all": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

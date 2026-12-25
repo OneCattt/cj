@@ -129,7 +129,9 @@ public class EnterpriseOnboardingService {
         Map<Long, Workspace> workspaceMap = workspaceMapper.selectBatchIds(workspaceIds).stream()
                 .collect(Collectors.toMap(Workspace::getId, Function.identity()));
         Map<Long, Long> siteCountMap = siteMapper.selectList(
-                        new LambdaQueryWrapper<Site>().in(Site::getWorkspaceId, workspaceIds)
+                        new LambdaQueryWrapper<Site>()
+                                .in(Site::getWorkspaceId, workspaceIds)
+                                .eq(Site::getInRecycleBin, 0)
                 ).stream()
                 .collect(Collectors.groupingBy(Site::getWorkspaceId, Collectors.counting()));
         return accounts.stream()
@@ -309,7 +311,11 @@ public class EnterpriseOnboardingService {
     }
 
     private int countWorkspaceSites(Long workspaceId) {
-        Long count = siteMapper.selectCount(new LambdaQueryWrapper<Site>().eq(Site::getWorkspaceId, workspaceId));
+        Long count = siteMapper.selectCount(
+                new LambdaQueryWrapper<Site>()
+                        .eq(Site::getWorkspaceId, workspaceId)
+                        .eq(Site::getInRecycleBin, 0)
+        );
         return count == null ? 0 : count.intValue();
     }
 

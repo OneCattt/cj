@@ -202,6 +202,7 @@ public class ProductPublishService {
         resp.setDefaultLanguage(site.getDefaultLanguage());
         resp.setTimezone(site.getTimezone());
         resp.setThemeConfigJson(site.getThemeConfigJson());
+        resp.setSiteBrandJson(site.getBrandPublishedJson());
         resp.setNavPages(buildPublicNavPages(site.getId(), !items.isEmpty()));
         resp.setProducts(items);
         return resp;
@@ -251,6 +252,7 @@ public class ProductPublishService {
         resp.setDefaultLanguage(site.getDefaultLanguage());
         resp.setTimezone(site.getTimezone());
         resp.setThemeConfigJson(site.getThemeConfigJson());
+        resp.setSiteBrandJson(site.getBrandPublishedJson());
         resp.setNavPages(buildPublicNavPages(site.getId(), true));
         resp.setProductId(String.valueOf(product.getId()));
         resp.setSlug(snapshot.slug());
@@ -460,7 +462,7 @@ public class ProductPublishService {
                         .eq(Site::getTestDomain, host)
                         .last("LIMIT 1")
         );
-        if (site == null || !STATUS_ACTIVE.equals(site.getServiceStatus())) {
+        if (site == null || !site.isPubliclyAvailableAt(LocalDateTime.now(ZoneOffset.UTC))) {
             throw BusinessException.notFound("站点不存在或已暂停服务");
         }
         return site;

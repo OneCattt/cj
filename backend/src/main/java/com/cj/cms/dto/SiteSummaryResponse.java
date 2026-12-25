@@ -31,8 +31,23 @@ public class SiteSummaryResponse {
     /** 站点时区，如 Asia/Shanghai */
     private String timezone;
 
-    /** 站点服务状态，枚举值：ACTIVE、MANUAL_SUSPENDED、EXPIRED_SUSPENDED */
+    /** 站点服务状态，枚举值：ACTIVE、MANUAL_SUSPENDED、EXPIRED_SUSPENDED、RECYCLED */
     private String serviceStatus;
+
+    /** 是否处于手工停服状态 */
+    private boolean manualSuspended;
+
+    /** 是否处于超宽限期到期停服状态 */
+    private boolean expiredSuspended;
+
+    /** 是否在回收站中 */
+    private boolean inRecycleBin;
+
+    /** 站点有效期截止时间（UTC），到期后含 7 天宽限期 */
+    private LocalDateTime expireTime;
+
+    /** 移入回收站时间（UTC） */
+    private LocalDateTime deletedAt;
 
     /** 站点发布状态，枚举值：DRAFT（未发布）、PUBLISHED（已发布） */
     private String publishStatus;
@@ -119,6 +134,46 @@ public class SiteSummaryResponse {
 
     public void setServiceStatus(String serviceStatus) {
         this.serviceStatus = serviceStatus;
+    }
+
+    public boolean isManualSuspended() {
+        return manualSuspended;
+    }
+
+    public void setManualSuspended(boolean manualSuspended) {
+        this.manualSuspended = manualSuspended;
+    }
+
+    public boolean isExpiredSuspended() {
+        return expiredSuspended;
+    }
+
+    public void setExpiredSuspended(boolean expiredSuspended) {
+        this.expiredSuspended = expiredSuspended;
+    }
+
+    public boolean isInRecycleBin() {
+        return inRecycleBin;
+    }
+
+    public void setInRecycleBin(boolean inRecycleBin) {
+        this.inRecycleBin = inRecycleBin;
+    }
+
+    public LocalDateTime getExpireTime() {
+        return expireTime;
+    }
+
+    public void setExpireTime(LocalDateTime expireTime) {
+        this.expireTime = expireTime;
+    }
+
+    public LocalDateTime getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(LocalDateTime deletedAt) {
+        this.deletedAt = deletedAt;
     }
 
     public String getPublishStatus() {

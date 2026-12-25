@@ -84,6 +84,31 @@ public class WorkspaceNotificationService {
     }
 
     /**
+     * 派发通用业务双渠道提醒（站点到期提醒、超宽限期停服等，幂等键防重复通知，Q29、Q57）。
+     */
+    public void dispatchBusinessNotification(
+            Long workspaceId,
+            Long siteId,
+            String eventType,
+            String eventKey,
+            String sourceType,
+            Long sourceId,
+            String title,
+            String content,
+            String emailSubject,
+            String emailBody
+    ) {
+        String recipientEmail = resolveWorkspaceRecipientEmail(workspaceId);
+        EmailDeliveryTask task = createGenericRecordsIdempotently(
+                workspaceId, siteId, eventType, eventKey, sourceType, sourceId,
+                title, content, recipientEmail, emailSubject, emailBody
+        );
+        if (task != null && !STATUS_SENT.equals(task.getStatus())) {
+            attemptEmailSend(task, 0L);
+        }
+    }
+
+    /**
      * 查询当前工作空间的通知中心（站内通知 + 邮件投递状态/失败补发记录）。
      */
     public NotificationCenterResponse getNotificationCenter(AuthPrincipal principal) {
@@ -213,23 +238,51 @@ public class WorkspaceNotificationService {
             String emailSubject,
             String emailBody
     ) {
+        return createGenericRecordsIdempotently(
+                inquiry.getWorkspaceId(),
+                inquiry.getSiteId(),
+                EVENT_INQUIRY_RECEIVED,
+                eventKey,
+                SOURCE_INQUIRY,
+                inquiry.getId(),
+                title,
+                content,
+                recipientEmail,
+                emailSubject,
+                emailBody
+        );
+    }
+
+    private EmailDeliveryTask createGenericRecordsIdempotently(
+            Long workspaceId,
+            Long siteId,
+            String eventType,
+            String eventKey,
+            String sourceType,
+            Long sourceId,
+            String title,
+            String content,
+            String recipientEmail,
+            String emailSubject,
+            String emailBody
+    ) {
         return transactionTemplate.execute(status -> {
             LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
             WorkspaceNotification existingNotif = notificationMapper.selectOne(
                     new LambdaQueryWrapper<WorkspaceNotification>()
-                            .eq(WorkspaceNotification::getWorkspaceId, inquiry.getWorkspaceId())
+                            .eq(WorkspaceNotification::getWorkspaceId, workspaceId)
                             .eq(WorkspaceNotification::getEventKey, eventKey)
                             .last("LIMIT 1")
             );
             if (existingNotif == null) {
                 WorkspaceNotification notif = new WorkspaceNotification();
-                notif.setWorkspaceId(inquiry.getWorkspaceId());
-                notif.setSiteId(inquiry.getSiteId());
-                notif.setEventType(EVENT_INQUIRY_RECEIVED);
+                notif.setWorkspaceId(workspaceId);
+                notif.setSiteId(siteId);
+                notif.setEventType(eventType);
                 notif.setEventKey(eventKey);
-                notif.setSourceType(SOURCE_INQUIRY);
-                notif.setSourceId(inquiry.getId());
+                notif.setSourceType(sourceType);
+                notif.setSourceId(sourceId);
                 notif.setTitle(truncate(title, 200));
                 notif.setContent(content);
                 notif.setIsRead(0);
@@ -246,7 +299,7 @@ public class WorkspaceNotificationService {
 
             EmailDeliveryTask existingTask = emailDeliveryTaskMapper.selectOne(
                     new LambdaQueryWrapper<EmailDeliveryTask>()
-                            .eq(EmailDeliveryTask::getWorkspaceId, inquiry.getWorkspaceId())
+                            .eq(EmailDeliveryTask::getWorkspaceId, workspaceId)
                             .eq(EmailDeliveryTask::getEventKey, eventKey)
                             .last("LIMIT 1")
             );
@@ -255,12 +308,12 @@ public class WorkspaceNotificationService {
             }
 
             EmailDeliveryTask task = new EmailDeliveryTask();
-            task.setWorkspaceId(inquiry.getWorkspaceId());
-            task.setSiteId(inquiry.getSiteId());
-            task.setEventType(EVENT_INQUIRY_RECEIVED);
+            task.setWorkspaceId(workspaceId);
+            task.setSiteId(siteId);
+            task.setEventType(eventType);
             task.setEventKey(eventKey);
-            task.setSourceType(SOURCE_INQUIRY);
-            task.setSourceId(inquiry.getId());
+            task.setSourceType(sourceType);
+            task.setSourceId(sourceId);
             task.setRecipientEmail(recipientEmail);
             task.setSubject(truncate(emailSubject, 255));
             task.setBodyText(emailBody);
@@ -280,7 +333,7 @@ public class WorkspaceNotificationService {
             } catch (DuplicateKeyException ex) {
                 return emailDeliveryTaskMapper.selectOne(
                         new LambdaQueryWrapper<EmailDeliveryTask>()
-                                .eq(EmailDeliveryTask::getWorkspaceId, inquiry.getWorkspaceId())
+                                .eq(EmailDeliveryTask::getWorkspaceId, workspaceId)
                                 .eq(EmailDeliveryTask::getEventKey, eventKey)
                                 .last("LIMIT 1")
                 );

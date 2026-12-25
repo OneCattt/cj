@@ -83,7 +83,12 @@ export interface SiteSummaryResponse {
   templateCode: string;
   defaultLanguage: string;
   timezone: string;
-  serviceStatus: 'ACTIVE' | 'MANUAL_SUSPENDED' | 'EXPIRED_SUSPENDED';
+  serviceStatus: 'ACTIVE' | 'MANUAL_SUSPENDED' | 'EXPIRED_SUSPENDED' | 'RECYCLED';
+  manualSuspended?: boolean;
+  expiredSuspended?: boolean;
+  inRecycleBin?: boolean;
+  expireTime?: string | null;
+  deletedAt?: string | null;
   publishStatus: 'DRAFT' | 'PUBLISHED';
   pageCount: number;
   newlyCreated: boolean;
@@ -149,6 +154,7 @@ export interface PublicSitePageResponse {
   defaultLanguage: string;
   timezone: string;
   themeConfigJson: string;
+  siteBrandJson?: string | null;
   pageKey: string;
   title: string;
   path: string;
@@ -188,6 +194,7 @@ export interface PublicProductListResponse {
   defaultLanguage: string;
   timezone: string;
   themeConfigJson: string;
+  siteBrandJson?: string | null;
   navPages: PublicNavItem[];
   products: PublicProductSummaryItem[];
 }
@@ -205,6 +212,7 @@ export interface PublicProductDetailResponse {
   defaultLanguage: string;
   timezone: string;
   themeConfigJson: string;
+  siteBrandJson?: string | null;
   navPages: PublicNavItem[];
   productId: string;
   slug: string;
@@ -442,10 +450,98 @@ export interface PlatformSiteItem {
   siteName: string;
   slug: string;
   testDomain: string;
-  serviceStatus: 'ACTIVE' | 'MANUAL_SUSPENDED' | 'EXPIRED_SUSPENDED';
+  serviceStatus: 'ACTIVE' | 'MANUAL_SUSPENDED' | 'EXPIRED_SUSPENDED' | 'RECYCLED';
+  manualSuspended?: boolean;
+  expiredSuspended?: boolean;
+  inRecycleBin?: boolean;
+  expireTime?: string | null;
+  deletedAt?: string | null;
   publishStatus: 'DRAFT' | 'PUBLISHED';
   defaultLanguage: string;
   createTime: string;
+}
+
+export interface ManualSuspendRequest {
+  reason?: string;
+}
+
+export interface RenewSiteRequest {
+  requestKey: string;
+  periodUnit: 'MONTH' | 'YEAR';
+  periodCount: number;
+  remark?: string;
+}
+
+export interface SiteRenewalRecordResponse {
+  id: string;
+  workspaceId: string;
+  siteId: string;
+  requestKey: string;
+  periodUnit: 'MONTH' | 'YEAR';
+  periodCount: number;
+  previousExpireTime: string | null;
+  renewedAt: string;
+  baseTimeRule: 'FROM_PREVIOUS_EXPIRE' | 'FROM_RENEWED_AT';
+  newExpireTime: string;
+  operatorUsername: string;
+  remark: string;
+  siteServiceStatus: string;
+  newlyCreated: boolean;
+}
+
+export interface ExpiryScanResultResponse {
+  checkedSites: number;
+  reminded30dCount: number;
+  reminded7dCount: number;
+  expiredSuspendedCount: number;
+}
+
+export interface PlatformBrandResponse {
+  platformName: string;
+  logoUrl: string;
+  copyrightText: string;
+  platformDomain: string;
+  defaultAdminLocale: string;
+  updateTime?: string | null;
+}
+
+export interface UpdatePlatformBrandRequest {
+  platformName: string;
+  logoUrl?: string;
+  copyrightText?: string;
+  platformDomain?: string;
+}
+
+export interface SiteBrandConfig {
+  brandName: string;
+  logoUrl: string;
+  copyrightText: string;
+  contactEmail: string;
+  contactPhone: string;
+  whatsapp: string;
+  address: string;
+}
+
+export interface SiteBrandSettingsResponse {
+  siteId: string;
+  siteName: string;
+  defaultLanguage: string;
+  timezone: string;
+  brandDraftJson: string | null;
+  brandPublishedJson: string | null;
+  updateTime?: string | null;
+}
+
+export interface UpdateSiteBrandRequest {
+  brandName?: string;
+  logoUrl?: string;
+  copyrightText?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  whatsapp?: string;
+  address?: string;
+  defaultLanguage?: string;
+  timezone?: string;
 }
 
 export interface AuditLogItem {
@@ -647,6 +743,33 @@ export function sanitizeHref(rawHref: unknown, fallback = '#'): string {
     return trimmed;
   }
   return fallback;
+}
+
+export function parseSiteBrandConfig(rawJson: string | null | undefined): SiteBrandConfig {
+  const empty: SiteBrandConfig = {
+    brandName: '',
+    logoUrl: '',
+    copyrightText: '',
+    contactEmail: '',
+    contactPhone: '',
+    whatsapp: '',
+    address: '',
+  };
+  if (!rawJson) return empty;
+  try {
+    const parsed = JSON.parse(rawJson) as Partial<SiteBrandConfig>;
+    return {
+      brandName: typeof parsed.brandName === 'string' ? parsed.brandName.trim() : '',
+      logoUrl: typeof parsed.logoUrl === 'string' ? parsed.logoUrl.trim() : '',
+      copyrightText: typeof parsed.copyrightText === 'string' ? parsed.copyrightText.trim() : '',
+      contactEmail: typeof parsed.contactEmail === 'string' ? parsed.contactEmail.trim() : '',
+      contactPhone: typeof parsed.contactPhone === 'string' ? parsed.contactPhone.trim() : '',
+      whatsapp: typeof parsed.whatsapp === 'string' ? parsed.whatsapp.trim() : '',
+      address: typeof parsed.address === 'string' ? parsed.address.trim() : '',
+    };
+  } catch {
+    return empty;
+  }
 }
 
 /**

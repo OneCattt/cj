@@ -1,11 +1,13 @@
 package com.cj.cms.controller;
 
 import com.cj.cms.common.ApiResponse;
+import com.cj.cms.dto.PlatformBrandResponse;
 import com.cj.cms.dto.PublicProductDetailResponse;
 import com.cj.cms.dto.PublicProductListResponse;
 import com.cj.cms.dto.PublicSitePageResponse;
 import com.cj.cms.dto.SubmitInquiryRequest;
 import com.cj.cms.dto.SubmitInquiryResponse;
+import com.cj.cms.service.BrandSettingsService;
 import com.cj.cms.service.ProductPublishService;
 import com.cj.cms.service.SiteInquiryService;
 import com.cj.cms.service.SitePagePublishService;
@@ -35,15 +37,28 @@ public class PublicSiteController {
     private final SitePagePublishService sitePagePublishService;
     private final ProductPublishService productPublishService;
     private final SiteInquiryService siteInquiryService;
+    private final BrandSettingsService brandSettingsService;
 
     public PublicSiteController(
             SitePagePublishService sitePagePublishService,
             ProductPublishService productPublishService,
-            SiteInquiryService siteInquiryService
+            SiteInquiryService siteInquiryService,
+            BrandSettingsService brandSettingsService
     ) {
         this.sitePagePublishService = sitePagePublishService;
         this.productPublishService = productPublishService;
         this.siteInquiryService = siteInquiryService;
+        this.brandSettingsService = brandSettingsService;
+    }
+
+    /**
+     * 读取平台品牌集中配置（供管理后台与工作台登录页及顶栏动态展示，绝不作用于客户独立站，Q52）。
+     */
+    @GetMapping("/platform-brand")
+    public ResponseEntity<ApiResponse<PlatformBrandResponse>> getPlatformBrand() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(brandSettingsService.getPlatformBrand()));
     }
 
     /**

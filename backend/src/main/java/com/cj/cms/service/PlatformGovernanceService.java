@@ -171,6 +171,11 @@ public class PlatformGovernanceService {
             item.setSlug(site.getSlug());
             item.setTestDomain(site.getTestDomain());
             item.setServiceStatus(site.getServiceStatus());
+            item.setManualSuspended(site.getManualSuspended() != null && site.getManualSuspended() == 1);
+            item.setExpiredSuspended(site.getExpiredSuspended() != null && site.getExpiredSuspended() == 1);
+            item.setInRecycleBin(site.getInRecycleBin() != null && site.getInRecycleBin() == 1);
+            item.setExpireTime(site.getExpireTime());
+            item.setDeletedAt(site.getDeletedAt());
             item.setPublishStatus(site.getPublishStatus());
             item.setDefaultLanguage(site.getDefaultLanguage());
             item.setCreateTime(site.getCreateTime());
@@ -380,7 +385,9 @@ public class PlatformGovernanceService {
 
     private long countSites(Long workspaceId) {
         Long count = siteMapper.selectCount(
-                new LambdaQueryWrapper<Site>().eq(Site::getWorkspaceId, workspaceId)
+                new LambdaQueryWrapper<Site>()
+                        .eq(Site::getWorkspaceId, workspaceId)
+                        .eq(Site::getInRecycleBin, 0)
         );
         return count == null ? 0L : count;
     }

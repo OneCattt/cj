@@ -89,7 +89,7 @@ public class SiteInquiryService {
                         .eq(Site::getTestDomain, host)
                         .last("LIMIT 1")
         );
-        if (site == null || !STATUS_ACTIVE.equals(site.getServiceStatus())) {
+        if (site == null || !site.isPubliclyAvailableAt(LocalDateTime.now(ZoneOffset.UTC))) {
             throw BusinessException.notFound("站点不存在或已暂停服务");
         }
 

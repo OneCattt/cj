@@ -9,11 +9,14 @@ import {
   formatUtcTime,
   ImpersonationSessionResponse,
   LoginResponse,
-  PlatformSiteItem,
+  PlatformBrandResponse,
+  sanitizeHref,
   StartImpersonationRequest,
   UpdateAccountStatusRequest,
   UpdateWorkspaceQuotasRequest,
 } from '@cj/shared';
+import { PlatformBrandPanel } from './components/PlatformBrandPanel';
+import { PlatformSitesPanel } from './components/PlatformSitesPanel';
 
 const TOKEN_STORAGE_KEY = 'cj_platform_admin_token';
 const ADMIN_USER_STORAGE_KEY = 'cj_platform_admin_user';
@@ -40,6 +43,15 @@ const ACTION_LABELS: Record<string, string> = {
   PRODUCT_DELETE: '代运营删除产品',
   PRODUCT_PUBLISH: '代运营发布产品',
   INQUIRY_MARK_READ: '代运营标记询盘已读',
+  SITE_MANUAL_SUSPEND: '手工停服站点',
+  SITE_MANUAL_RESUME: '恢复站点服务',
+  SITE_RECYCLE: '移入站点回收站',
+  SITE_RESTORE: '恢复回收站站点',
+  SITE_EXPIRE_SUSPEND: '超宽限期自动停服',
+  SITE_RENEW: '手动续期站点',
+  PLATFORM_BRAND_UPDATE: '更新平台品牌',
+  SITE_BRAND_DRAFT_UPDATE: '代运营编辑站点品牌',
+  SITE_BRAND_PUBLISH: '代运营发布站点品牌',
 };
 
 function generateRequestKey(): string {
@@ -56,8 +68,15 @@ export default function App() {
     return raw ? (JSON.parse(raw) as StoredAdmin) : null;
   });
 
-  // 顶部主导航：enterprises | sites | audit | impersonation
-  const [activeTab, setActiveTab] = useState<'enterprises' | 'sites' | 'audit' | 'impersonation'>('enterprises');
+  // 顶部主导航：enterprises | sites | brand | audit | impersonation
+  const [activeTab, setActiveTab] = useState<'enterprises' | 'sites' | 'brand' | 'audit' | 'impersonation'>('enterprises');
+  const [platformBrand, setPlatformBrand] = useState<PlatformBrandResponse>({
+    platformName: 'CJ CMS',
+    logoUrl: '',
+    copyrightText: '',
+    platformDomain: '',
+    defaultAdminLocale: 'zh-CN',
+  });
 
   // 登录表单状态
   const [loginUsername, setLoginUsername] = useState('admin');
@@ -97,11 +116,6 @@ export default function App() {
   const [impersonatePrivacy, setImpersonatePrivacy] = useState(false);
   const [impersonateSubmitting, setImpersonateSubmitting] = useState(false);
   const [latestImpersonation, setLatestImpersonation] = useState<ImpersonationSessionResponse | null>(null);
-
-  // 全平台站点状态
-  const [platformSites, setPlatformSites] = useState<PlatformSiteItem[]>([]);
-  const [siteFilterWorkspaceId, setSiteFilterWorkspaceId] = useState('');
-  const [sitesLoading, setSitesLoading] = useState(false);
 
   // 审计日志状态
   const [auditPage, setAuditPage] = useState(1);
@@ -147,24 +161,6 @@ export default function App() {
     [handleLogout]
   );
 
-  const loadPlatformSites = useCallback(
-    async (activeToken: string, wsId?: string) => {
-      setSitesLoading(true);
-      try {
-        const qs = wsId ? `?workspaceId=${encodeURIComponent(wsId)}` : '';
-        const res = await apiRequest<PlatformSiteItem[]>(`/api/platform/sites${qs}`, {
-          token: activeToken,
-        });
-        setPlatformSites(res.data);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) handleLogout();
-      } finally {
-        setSitesLoading(false);
-      }
-    },
-    [handleLogout]
-  );
-
   const loadAuditLogs = useCallback(
     async (activeToken: string, page: number, impersonationOnly: boolean) => {
       setAuditLoading(true);
@@ -205,15 +201,19 @@ export default function App() {
   );
 
   useEffect(() => {
+    void apiRequest<PlatformBrandResponse>('/api/public/platform-brand')
+      .then((res) => setPlatformBrand(res.data))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     if (!token) return;
     void loadEnterprises(token);
   }, [token, loadEnterprises]);
 
   useEffect(() => {
     if (!token) return;
-    if (activeTab === 'sites') {
-      void loadPlatformSites(token, siteFilterWorkspaceId);
-    } else if (activeTab === 'audit') {
+    if (activeTab === 'audit') {
       void loadAuditLogs(token, auditPage, auditOnlyImpersonation);
     } else if (activeTab === 'impersonation') {
       void loadImpersonationSessions(token);
@@ -221,10 +221,8 @@ export default function App() {
   }, [
     token,
     activeTab,
-    siteFilterWorkspaceId,
     auditPage,
     auditOnlyImpersonation,
-    loadPlatformSites,
     loadAuditLogs,
     loadImpersonationSessions,
   ]);
@@ -440,12 +438,21 @@ export default function App() {
     }
   }
 
+  const safeBrandLogo = platformBrand.logoUrl ? sanitizeHref(platformBrand.logoUrl, '') : '';
+
   if (!token) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-slate-100">
         <div className="w-full max-w-sm rounded-xl bg-white p-8 shadow-sm border border-slate-200">
           <div className="mb-6">
-            <div className="text-xs font-semibold uppercase tracking-wider text-indigo-600">CJ CMS</div>
+            <div className="flex items-center gap-2">
+              {safeBrandLogo && (
+                <img src={safeBrandLogo} alt={platformBrand.platformName} className="h-6 w-auto object-contain" />
+              )}
+              <div className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
+                {platformBrand.platformName}
+              </div>
+            </div>
             <h1 className="mt-1 text-xl font-semibold text-slate-900">平台管理后台</h1>
           </div>
 
@@ -497,7 +504,10 @@ export default function App() {
       <header className="bg-white border-b border-slate-200">
         <div className="mx-auto max-w-6xl px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <span className="font-semibold text-slate-900">CJ CMS</span>
+            {safeBrandLogo && (
+              <img src={safeBrandLogo} alt={platformBrand.platformName} className="h-6 w-auto object-contain" />
+            )}
+            <span className="font-semibold text-slate-900">{platformBrand.platformName}</span>
             <span className="text-slate-300">/</span>
             <span className="text-sm font-medium text-indigo-600">平台管理后台</span>
           </div>
@@ -521,6 +531,7 @@ export default function App() {
             [
               ['enterprises', `外贸企业与开户（${enterprises.length}）`],
               ['sites', '全平台站点'],
+              ['brand', '平台品牌设置'],
               ['audit', '操作审计日志'],
               ['impersonation', '代运营记录'],
             ] as const
@@ -876,81 +887,22 @@ export default function App() {
         )}
 
         {activeTab === 'sites' && (
-          <section className="rounded-xl bg-white border border-slate-200 overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-base font-semibold text-slate-900">
-                全平台站点归属（{platformSites.length}）
-              </h2>
-              <div className="flex items-center gap-2">
-                <select
-                  aria-label="按外贸企业筛选站点"
-                  value={siteFilterWorkspaceId}
-                  onChange={(e) => setSiteFilterWorkspaceId(e.target.value)}
-                  className="rounded-md border border-slate-300 px-2.5 py-1 text-xs text-slate-700"
-                >
-                  <option value="">全部企业</option>
-                  {enterprises.map((e) => (
-                    <option key={e.workspaceId} value={e.workspaceId}>
-                      {e.enterpriseName}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => token && void loadPlatformSites(token, siteFilterWorkspaceId)}
-                  disabled={sitesLoading}
-                  className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  刷新
-                </button>
-              </div>
-            </div>
-            {platformSites.length === 0 ? (
-              <div className="py-12 text-center text-sm text-slate-500">暂无站点记录</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-200 text-sm">
-                  <thead className="bg-slate-50 text-left text-xs font-medium text-slate-500">
-                    <tr>
-                      <th className="px-6 py-3">站点名称</th>
-                      <th className="px-6 py-3">测试域名</th>
-                      <th className="px-6 py-3">归属外贸企业</th>
-                      <th className="px-6 py-3">服务状态</th>
-                      <th className="px-6 py-3">发布状态</th>
-                      <th className="px-6 py-3">创建时间</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 bg-white">
-                    {platformSites.map((s) => (
-                      <tr key={s.siteId}>
-                        <td className="px-6 py-3.5 font-medium text-slate-900">{s.siteName}</td>
-                        <td className="px-6 py-3.5 font-mono text-xs text-slate-600">{s.testDomain}</td>
-                        <td className="px-6 py-3.5">
-                          <div className="text-slate-900">{s.enterpriseName}</div>
-                          <div className="font-mono text-xs text-slate-400">{s.workspaceCode}</div>
-                        </td>
-                        <td className="px-6 py-3.5 text-xs">
-                          <span
-                            className={`rounded-full px-2 py-0.5 font-medium ${
-                              s.serviceStatus === 'ACTIVE'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'bg-rose-50 text-rose-700'
-                            }`}
-                          >
-                            {s.serviceStatus === 'ACTIVE' ? '运行中' : s.serviceStatus}
-                          </span>
-                        </td>
-                        <td className="px-6 py-3.5 text-xs text-slate-600">
-                          {s.publishStatus === 'PUBLISHED' ? '已发布' : '未发布'}
-                        </td>
-                        <td className="px-6 py-3.5 text-xs text-slate-500">{formatUtcTime(s.createTime)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <PlatformSitesPanel
+            token={token}
+            enterprises={enterprises}
+            onAuthExpired={handleLogout}
+            onFeedback={setActionFeedback}
+            onSitesChanged={() => void loadEnterprises(token)}
+          />
+        )}
+
+        {activeTab === 'brand' && (
+          <PlatformBrandPanel
+            token={token}
+            onAuthExpired={handleLogout}
+            onUpdated={setPlatformBrand}
+            onFeedback={setActionFeedback}
+          />
         )}
 
         {activeTab === 'audit' && (

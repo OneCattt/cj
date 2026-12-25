@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { parseSiteBrandConfig } from '@cj/shared';
 import { SitePageRenderer } from '../components/SitePageRenderer';
 import { fetchPublicSitePage, normalizeSlugPath, resolveRequestHost } from '../lib/public-site';
 
@@ -23,8 +24,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
 
+  const brand = parseSiteBrandConfig(result.page.siteBrandJson);
   return {
-    title: `${result.page.title} | ${result.page.siteName}`,
+    title: `${result.page.title} | ${brand.brandName || result.page.siteName}`,
   };
 }
 

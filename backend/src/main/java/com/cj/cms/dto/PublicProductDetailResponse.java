@@ -26,6 +26,9 @@ public class PublicProductDetailResponse {
     /** 站点主题配置 JSON */
     private String themeConfigJson;
 
+    /** 客户独立站已发布品牌与联系方式快照 JSON，未发布时为空 */
+    private String siteBrandJson;
+
     /** 站点公开导航链接列表 */
     private List<PublicSitePageResponse.NavItem> navPages;
 
@@ -99,6 +102,14 @@ public class PublicProductDetailResponse {
 
     public void setThemeConfigJson(String themeConfigJson) {
         this.themeConfigJson = themeConfigJson;
+    }
+
+    public String getSiteBrandJson() {
+        return siteBrandJson;
+    }
+
+    public void setSiteBrandJson(String siteBrandJson) {
+        this.siteBrandJson = siteBrandJson;
     }
 
     public List<PublicSitePageResponse.NavItem> getNavPages() {

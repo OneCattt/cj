@@ -45,8 +45,29 @@ public class Site {
     /** 站点独立主题配置副本 JSON，非空 */
     private String themeConfigJson;
 
-    /** 站点服务状态，枚举值：ACTIVE（正常）、MANUAL_SUSPENDED（手工停服）、EXPIRED_SUSPENDED（到期停服） */
+    /** 站点品牌与联系方式草稿 JSON，可为空 */
+    private String brandDraftJson;
+
+    /** 站点品牌与联系方式已发布快照 JSON，可为空 */
+    private String brandPublishedJson;
+
+    /** 站点服务状态派生值：ACTIVE、MANUAL_SUSPENDED、EXPIRED_SUSPENDED、RECYCLED */
     private String serviceStatus;
+
+    /** 手工停服独立标记，0：否，1：是（ADR-0004） */
+    private Integer manualSuspended;
+
+    /** 超宽限期到期停服独立标记，0：否，1：是（ADR-0004） */
+    private Integer expiredSuspended;
+
+    /** 站点有效期截止时间（UTC），到期后含 7 天宽限期 */
+    private LocalDateTime expireTime;
+
+    /** 回收站软删标记，0：正常，1：已移入回收站（ADR-0004、Q28） */
+    private Integer inRecycleBin;
+
+    /** 移入回收站时间（UTC），未删除时为空 */
+    private LocalDateTime deletedAt;
 
     /** 站点发布状态，枚举值：DRAFT（未发布）、PUBLISHED（已发布） */
     private String publishStatus;
@@ -150,12 +171,102 @@ public class Site {
         this.themeConfigJson = themeConfigJson;
     }
 
+    public String getBrandDraftJson() {
+        return brandDraftJson;
+    }
+
+    public void setBrandDraftJson(String brandDraftJson) {
+        this.brandDraftJson = brandDraftJson;
+    }
+
+    public String getBrandPublishedJson() {
+        return brandPublishedJson;
+    }
+
+    public void setBrandPublishedJson(String brandPublishedJson) {
+        this.brandPublishedJson = brandPublishedJson;
+    }
+
     public String getServiceStatus() {
         return serviceStatus;
     }
 
     public void setServiceStatus(String serviceStatus) {
         this.serviceStatus = serviceStatus;
+    }
+
+    public Integer getManualSuspended() {
+        return manualSuspended;
+    }
+
+    public void setManualSuspended(Integer manualSuspended) {
+        this.manualSuspended = manualSuspended;
+    }
+
+    public Integer getExpiredSuspended() {
+        return expiredSuspended;
+    }
+
+    public void setExpiredSuspended(Integer expiredSuspended) {
+        this.expiredSuspended = expiredSuspended;
+    }
+
+    public LocalDateTime getExpireTime() {
+        return expireTime;
+    }
+
+    public void setExpireTime(LocalDateTime expireTime) {
+        this.expireTime = expireTime;
+    }
+
+    public Integer getInRecycleBin() {
+        return inRecycleBin;
+    }
+
+    public void setInRecycleBin(Integer inRecycleBin) {
+        this.inRecycleBin = inRecycleBin;
+    }
+
+    public LocalDateTime getDeletedAt() {
+        return deletedAt;
+    }
+
+    public void setDeletedAt(LocalDateTime deletedAt) {
+        this.deletedAt = deletedAt;
+    }
+
+    /**
+     * 按 ADR-0004 独立限制叠加规则重算派生服务状态（优先级：回收站 > 手工停服 > 到期停服 > 正常）。
+     */
+    public void recomputeServiceStatus() {
+        if (inRecycleBin != null && inRecycleBin == 1) {
+            this.serviceStatus = "RECYCLED";
+        } else if (manualSuspended != null && manualSuspended == 1) {
+            this.serviceStatus = "MANUAL_SUSPENDED";
+        } else if (expiredSuspended != null && expiredSuspended == 1) {
+            this.serviceStatus = "EXPIRED_SUSPENDED";
+        } else {
+            this.serviceStatus = "ACTIVE";
+        }
+    }
+
+    /**
+     * 判断站点在指定 UTC 时刻是否允许对外提供公开访问与询盘服务（含 7 天宽限期规则，Q28、Q29、ADR-0004）。
+     */
+    public boolean isPubliclyAvailableAt(LocalDateTime nowUtc) {
+        if (inRecycleBin != null && inRecycleBin == 1) {
+            return false;
+        }
+        if (manualSuspended != null && manualSuspended == 1) {
+            return false;
+        }
+        if (expiredSuspended != null && expiredSuspended == 1) {
+            return false;
+        }
+        if (!"ACTIVE".equals(serviceStatus)) {
+            return false;
+        }
+        return expireTime == null || !nowUtc.isAfter(expireTime.plusDays(7));
     }
 
     public String getPublishStatus() {

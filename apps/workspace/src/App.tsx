@@ -7,7 +7,9 @@ import {
   formatBytes,
   formatUtcTime,
   LoginResponse,
+  PlatformBrandResponse,
   PublishPageResponse,
+  sanitizeHref,
   SiteDetailResponse,
   SiteSummaryResponse,
   SiteTemplateResponse,
@@ -16,6 +18,7 @@ import {
 import { InquiryInboxPanel } from './components/InquiryInboxPanel';
 import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { PageDraftPanel } from './components/PageDraftPanel';
+import { SiteBrandPanel } from './components/SiteBrandPanel';
 import { SiteProductsPanel } from './components/SiteProductsPanel';
 
 const TOKEN_STORAGE_KEY = 'cj_workspace_token';
@@ -56,6 +59,13 @@ const PUBLISH_STATUS_LABEL: Record<string, string> = {
   PUBLISHED: '已发布',
 };
 
+const SERVICE_STATUS_META: Record<string, { label: string; cls: string }> = {
+  ACTIVE: { label: '运行中', cls: 'bg-emerald-50 text-emerald-700' },
+  MANUAL_SUSPENDED: { label: '手工停服', cls: 'bg-rose-50 text-rose-700' },
+  EXPIRED_SUSPENDED: { label: '到期停服', cls: 'bg-amber-50 text-amber-800' },
+  RECYCLED: { label: '回收站', cls: 'bg-slate-200 text-slate-700' },
+};
+
 function generateSiteRequestKey(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return `site_${crypto.randomUUID().slice(0, 12)}`;
@@ -75,11 +85,20 @@ export default function App() {
   // 工作空间总览与模板
   const [dashboard, setDashboard] = useState<WorkspaceDashboardResponse | null>(null);
   const [templates, setTemplates] = useState<SiteTemplateResponse[]>([]);
+  const [recycledSites, setRecycledSites] = useState<SiteSummaryResponse[]>([]);
+  const [recycleBusyId, setRecycleBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [platformBrand, setPlatformBrand] = useState<PlatformBrandResponse>({
+    platformName: 'CJ CMS',
+    logoUrl: '',
+    copyrightText: '',
+    platformDomain: '',
+    defaultAdminLocale: 'zh-CN',
+  });
 
-  // 工作空间总览标签：overview | inquiries | notifications
-  const [workspaceTab, setWorkspaceTab] = useState<'overview' | 'inquiries' | 'notifications'>('overview');
+  // 工作空间总览标签：overview | inquiries | notifications | recycleBin
+  const [workspaceTab, setWorkspaceTab] = useState<'overview' | 'inquiries' | 'notifications' | 'recycleBin'>('overview');
 
   // 当前选中的站点（null 表示工作空间总览视图）
   const [activeSiteId, setActiveSiteId] = useState<string | null>(() =>
@@ -88,7 +107,7 @@ export default function App() {
   const [siteDetail, setSiteDetail] = useState<SiteDetailResponse | null>(null);
   const [siteDetailLoading, setSiteDetailLoading] = useState(false);
   const [siteDetailError, setSiteDetailError] = useState<string | null>(null);
-  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'products' | 'inquiries'>('pages');
+  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'products' | 'inquiries' | 'brand'>('pages');
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [publishingPageId, setPublishingPageId] = useState<string | null>(null);
   const [pageActionFeedback, setPageActionFeedback] = useState<{
@@ -160,12 +179,14 @@ export default function App() {
       setLoading(true);
       setLoadError(null);
       try {
-        const [dashRes, tplRes] = await Promise.all([
+        const [dashRes, tplRes, recycleRes] = await Promise.all([
           apiRequest<WorkspaceDashboardResponse>('/api/workspace/dashboard', { token: activeToken }),
           apiRequest<SiteTemplateResponse[]>('/api/workspace/templates', { token: activeToken }),
+          apiRequest<SiteSummaryResponse[]>('/api/workspace/sites/recycle-bin', { token: activeToken }),
         ]);
         setDashboard(dashRes.data);
         setTemplates(tplRes.data);
+        setRecycledSites(recycleRes.data);
         const defaultTpl = tplRes.data.find((t) => t.defaultTemplate) || tplRes.data[0];
         if (defaultTpl) {
           setSelectedTemplateCode((prev) => prev || defaultTpl.code);
@@ -265,6 +286,77 @@ export default function App() {
     }
   }
 
+  async function handleMoveToRecycleBin(site: SiteSummaryResponse) {
+    if (!token) return;
+    setRecycleBusyId(site.id);
+    setCreateFeedback(null);
+    try {
+      await apiRequest(`/api/workspace/sites/${site.id}/recycle`, {
+        method: 'POST',
+        token,
+        body: { reason: '企业工作台移入回收站' },
+      });
+      if (activeSiteId === site.id) {
+        selectSite(null);
+      }
+      const refreshed = await loadWorkspaceData(token);
+      setCreateFeedback({
+        type: 'success',
+        text: refreshed
+          ? `站点「${site.name}」已移入回收站并立即停止对外访问`
+          : `站点已移入回收站；列表刷新失败，请手动刷新`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleLogout();
+        return;
+      }
+      setCreateFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '移入回收站失败',
+      });
+    } finally {
+      setRecycleBusyId(null);
+    }
+  }
+
+  async function handleRestoreFromRecycleBin(site: SiteSummaryResponse) {
+    if (!token) return;
+    setRecycleBusyId(site.id);
+    setCreateFeedback(null);
+    try {
+      await apiRequest(`/api/workspace/sites/${site.id}/restore`, {
+        method: 'POST',
+        token,
+        body: { reason: '企业工作台从回收站恢复' },
+      });
+      const refreshed = await loadWorkspaceData(token);
+      setCreateFeedback({
+        type: 'success',
+        text: refreshed
+          ? `站点「${site.name}」已从回收站恢复`
+          : `站点已恢复；列表刷新失败，请手动刷新`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleLogout();
+        return;
+      }
+      setCreateFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '恢复站点失败',
+      });
+    } finally {
+      setRecycleBusyId(null);
+    }
+  }
+
+  useEffect(() => {
+    void apiRequest<PlatformBrandResponse>('/api/public/platform-brand')
+      .then((res) => setPlatformBrand(res.data))
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     if (token) {
       void loadWorkspaceData(token);
@@ -343,12 +435,21 @@ export default function App() {
     }
   }
 
+  const safeBrandLogo = platformBrand.logoUrl ? sanitizeHref(platformBrand.logoUrl, '') : '';
+
   if (!token) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-slate-100">
         <div className="w-full max-w-sm rounded-xl bg-white p-8 shadow-sm border border-slate-200">
           <div className="mb-6">
-            <div className="text-xs font-semibold uppercase tracking-wider text-blue-600">CJ CMS</div>
+            <div className="flex items-center gap-2">
+              {safeBrandLogo && (
+                <img src={safeBrandLogo} alt={platformBrand.platformName} className="h-6 w-auto object-contain" />
+              )}
+              <div className="text-xs font-semibold uppercase tracking-wider text-blue-600">
+                {platformBrand.platformName}
+              </div>
+            </div>
             <h1 className="mt-1 text-xl font-semibold text-slate-900">客户工作台登录</h1>
           </div>
 
@@ -423,9 +524,12 @@ export default function App() {
             <button
               type="button"
               onClick={() => selectSite(null)}
-              className="font-semibold text-slate-900 hover:text-blue-600 cursor-pointer shrink-0"
+              className="inline-flex items-center gap-2 font-semibold text-slate-900 hover:text-blue-600 cursor-pointer shrink-0"
             >
-              CJ CMS
+              {safeBrandLogo && (
+                <img src={safeBrandLogo} alt={platformBrand.platformName} className="h-6 w-auto object-contain" />
+              )}
+              <span>{platformBrand.platformName}</span>
             </button>
             <span className="text-slate-300">/</span>
             <span className="text-sm font-medium text-slate-700 truncate">
@@ -542,8 +646,15 @@ export default function App() {
                 <div className="rounded-xl bg-white border border-slate-200 p-6">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h1 className="text-xl font-semibold text-slate-900">{siteDetail.site.name}</h1>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            (SERVICE_STATUS_META[siteDetail.site.serviceStatus] || SERVICE_STATUS_META.ACTIVE).cls
+                          }`}
+                        >
+                          {(SERVICE_STATUS_META[siteDetail.site.serviceStatus] || SERVICE_STATUS_META.ACTIVE).label}
+                        </span>
                         <span
                           className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                             siteDetail.site.publishStatus === 'PUBLISHED'
@@ -558,22 +669,34 @@ export default function App() {
                         <span>
                           测试域名：<code className="text-slate-700">{siteDetail.site.testDomain}</code>
                         </span>
+                        <span>到期时间：{formatUtcTime(siteDetail.site.expireTime)}</span>
                         <span>模板副本：{siteDetail.site.templateCode || '-'}</span>
                         <span>默认语言：{siteDetail.site.defaultLanguage}</span>
                         <span>时区：{siteDetail.site.timezone}</span>
                       </div>
                     </div>
 
-                    {siteDetail.site.publishStatus === 'PUBLISHED' && (
-                      <a
-                        href={buildSitePublicUrl(siteDetail.site.testDomain, '/')}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                    <div className="flex items-center gap-2">
+                      {siteDetail.site.publishStatus === 'PUBLISHED' &&
+                        siteDetail.site.serviceStatus === 'ACTIVE' && (
+                          <a
+                            href={buildSitePublicUrl(siteDetail.site.testDomain, '/')}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                          >
+                            打开测试域名 ↗
+                          </a>
+                        )}
+                      <button
+                        type="button"
+                        disabled={recycleBusyId === siteDetail.site.id}
+                        onClick={() => void handleMoveToRecycleBin(siteDetail.site)}
+                        className="rounded-md border border-rose-300 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
                       >
-                        打开测试域名 ↗
-                      </a>
-                    )}
+                        移入回收站
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -611,9 +734,28 @@ export default function App() {
                   >
                     站点询盘
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteSectionTab('brand')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'brand'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    品牌与联系
+                  </button>
                 </div>
 
-                {siteSectionTab === 'inquiries' && token ? (
+                {siteSectionTab === 'brand' && token ? (
+                  <SiteBrandPanel
+                    key={`site-brand-${siteDetail.site.id}`}
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    onAuthExpired={handleLogout}
+                    onChanged={refreshActiveSiteAndWorkspace}
+                  />
+                ) : siteSectionTab === 'inquiries' && token ? (
                   <InquiryInboxPanel
                     key={`site-inq-${siteDetail.site.id}`}
                     token={token}
@@ -778,9 +920,86 @@ export default function App() {
               >
                 通知与提醒
               </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab('recycleBin')}
+                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  workspaceTab === 'recycleBin'
+                    ? 'border-blue-600 text-blue-600'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                回收站（{recycledSites.length}）
+              </button>
             </div>
 
-            {workspaceTab === 'notifications' && token ? (
+            {workspaceTab === 'recycleBin' ? (
+              <section className="rounded-xl bg-white border border-slate-200 overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                  <h2 className="text-base font-semibold text-slate-900">
+                    站点回收站（{recycledSites.length}）
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => token && void loadWorkspaceData(token)}
+                    className="rounded-md border border-slate-300 px-3 py-1 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    刷新
+                  </button>
+                </div>
+                {recycledSites.length === 0 ? (
+                  <div className="py-12 text-center text-sm text-slate-500">回收站暂无站点</div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-slate-200 text-sm">
+                      <thead className="bg-slate-50 text-left text-xs font-medium text-slate-500">
+                        <tr>
+                          <th className="px-6 py-3">站点名称</th>
+                          <th className="px-6 py-3">测试域名</th>
+                          <th className="px-6 py-3">原有限制</th>
+                          <th className="px-6 py-3">移入时间</th>
+                          <th className="px-6 py-3 text-right">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 bg-white">
+                        {recycledSites.map((site) => (
+                          <tr key={site.id}>
+                            <td className="px-6 py-3.5 font-medium text-slate-900">{site.name}</td>
+                            <td className="px-6 py-3.5 font-mono text-xs text-slate-600">{site.testDomain}</td>
+                            <td className="px-6 py-3.5 text-xs">
+                              {site.manualSuspended ? (
+                                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700">
+                                  含手工停服
+                                </span>
+                              ) : site.expiredSuspended ? (
+                                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">
+                                  含到期停服
+                                </span>
+                              ) : (
+                                <span className="text-slate-500">无</span>
+                              )}
+                            </td>
+                            <td className="px-6 py-3.5 text-xs text-slate-500">
+                              {formatUtcTime(site.deletedAt)}
+                            </td>
+                            <td className="px-6 py-3.5 text-right">
+                              <button
+                                type="button"
+                                disabled={recycleBusyId === site.id}
+                                onClick={() => void handleRestoreFromRecycleBin(site)}
+                                className="rounded-md bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                              >
+                                {recycleBusyId === site.id ? '恢复中...' : '从回收站恢复'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            ) : workspaceTab === 'notifications' && token ? (
               <NotificationCenterPanel
                 token={token}
                 onAuthExpired={handleLogout}
@@ -931,17 +1150,36 @@ export default function App() {
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <h3 className="font-semibold text-slate-900">{site.name}</h3>
-                          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
-                            {PUBLISH_STATUS_LABEL[site.publishStatus] || site.publishStatus}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {site.serviceStatus !== 'ACTIVE' && (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                                  (SERVICE_STATUS_META[site.serviceStatus] || SERVICE_STATUS_META.ACTIVE).cls
+                                }`}
+                              >
+                                {(SERVICE_STATUS_META[site.serviceStatus] || SERVICE_STATUS_META.ACTIVE).label}
+                              </span>
+                            )}
+                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                              {PUBLISH_STATUS_LABEL[site.publishStatus] || site.publishStatus}
+                            </span>
+                          </div>
                         </div>
                         <div className="mt-1.5 font-mono text-xs text-slate-500">{site.testDomain}</div>
                         <div className="mt-2 text-xs text-slate-500">
-                          {site.pageCount} 个草稿页面 · {site.defaultLanguage} · 创建于{' '}
-                          {formatUtcTime(site.createTime)}
+                          {site.pageCount} 个草稿页面 · {site.defaultLanguage} · 到期{' '}
+                          {formatUtcTime(site.expireTime)}
                         </div>
                       </div>
-                      <div className="flex justify-end">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={recycleBusyId === site.id}
+                          onClick={() => void handleMoveToRecycleBin(site)}
+                          className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-600 hover:border-rose-300 hover:text-rose-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          移入回收站
+                        </button>
                         <button
                           type="button"
                           onClick={() => selectSite(site.id)}

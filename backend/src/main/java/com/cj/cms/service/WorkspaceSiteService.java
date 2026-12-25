@@ -87,15 +87,27 @@ public class WorkspaceSiteService {
     }
 
     /**
-     * 查询当前工作空间名下的全部未删除站点列表（按创建时间倒序）。
+     * 查询当前工作空间名下的全部常规站点列表（不含回收站，按创建时间倒序）。
      */
     public List<SiteSummaryResponse> listSites(Long workspaceId) {
+        return listSitesByRecycleFlag(workspaceId, 0);
+    }
+
+    /**
+     * 查询当前工作空间回收站中的已逻辑删除站点列表（Q28）。
+     */
+    public List<SiteSummaryResponse> listRecycledSites(Long workspaceId) {
+        return listSitesByRecycleFlag(workspaceId, 1);
+    }
+
+    private List<SiteSummaryResponse> listSitesByRecycleFlag(Long workspaceId, int inRecycleBin) {
         if (workspaceId == null) {
             return Collections.emptyList();
         }
         List<Site> sites = siteMapper.selectList(
                 new LambdaQueryWrapper<Site>()
                         .eq(Site::getWorkspaceId, workspaceId)
+                        .eq(Site::getInRecycleBin, inRecycleBin)
                         .orderByDesc(Site::getCreateTime)
                         .orderByDesc(Site::getId)
         );
@@ -128,6 +140,7 @@ public class WorkspaceSiteService {
                 new LambdaQueryWrapper<Site>()
                         .eq(Site::getId, siteId)
                         .eq(Site::getWorkspaceId, principal.workspaceId())
+                        .eq(Site::getInRecycleBin, 0)
                         .last("LIMIT 1")
         );
         if (site == null) {
@@ -195,9 +208,11 @@ public class WorkspaceSiteService {
                 }
             }
 
-            // 3. 校验工作空间最大站点数额度（Q25、Q53）
+            // 3. 校验工作空间最大站点数额度（仅计常规站点，回收站站点不占常规名额，Q25、Q53）
             long currentSiteCount = siteMapper.selectCount(
-                    new LambdaQueryWrapper<Site>().eq(Site::getWorkspaceId, workspace.getId())
+                    new LambdaQueryWrapper<Site>()
+                            .eq(Site::getWorkspaceId, workspace.getId())
+                            .eq(Site::getInRecycleBin, 0)
             );
             int maxSites = workspace.getMaxSites() == null ? 1 : workspace.getMaxSites();
             if (currentSiteCount >= maxSites) {
@@ -226,6 +241,11 @@ public class WorkspaceSiteService {
             site.setTimezone(timezone);
             site.setThemeConfigJson(template.getThemeConfigJson());
             site.setServiceStatus("ACTIVE");
+            site.setManualSuspended(0);
+            site.setExpiredSuspended(0);
+            site.setExpireTime(now.plusYears(1));
+            site.setInRecycleBin(0);
+            site.setDeletedAt(null);
             site.setPublishStatus("DRAFT");
             site.setCreateRequestKey(requestKey);
             site.setCreateUserId(principal.userId());
@@ -356,6 +376,11 @@ public class WorkspaceSiteService {
         resp.setDefaultLanguage(site.getDefaultLanguage());
         resp.setTimezone(site.getTimezone());
         resp.setServiceStatus(site.getServiceStatus());
+        resp.setManualSuspended(site.getManualSuspended() != null && site.getManualSuspended() == 1);
+        resp.setExpiredSuspended(site.getExpiredSuspended() != null && site.getExpiredSuspended() == 1);
+        resp.setInRecycleBin(site.getInRecycleBin() != null && site.getInRecycleBin() == 1);
+        resp.setExpireTime(site.getExpireTime());
+        resp.setDeletedAt(site.getDeletedAt());
         resp.setPublishStatus(site.getPublishStatus());
         resp.setPageCount(pageCount);
         resp.setNewlyCreated(newlyCreated);

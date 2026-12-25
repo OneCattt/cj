@@ -348,6 +348,7 @@ export function SitePageRenderer({ page }: SitePageRendererProps) {
       activePath={page.path}
       navPages={page.navPages}
       theme={theme}
+      siteBrandJson={page.siteBrandJson}
       footerMeta={`${page.host} · v${page.publishedVersionNo}`}
     >
       <div data-published-version={page.publishedVersionNo}>

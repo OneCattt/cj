@@ -197,7 +197,7 @@ public class SitePagePublishService {
                         .eq(Site::getTestDomain, host)
                         .last("LIMIT 1")
         );
-        if (site == null || !STATUS_ACTIVE.equals(site.getServiceStatus())) {
+        if (site == null || !site.isPubliclyAvailableAt(LocalDateTime.now(ZoneOffset.UTC))) {
             throw BusinessException.notFound("站点不存在或已暂停服务");
         }
 
@@ -224,6 +224,7 @@ public class SitePagePublishService {
         response.setDefaultLanguage(site.getDefaultLanguage());
         response.setTimezone(site.getTimezone());
         response.setThemeConfigJson(site.getThemeConfigJson());
+        response.setSiteBrandJson(site.getBrandPublishedJson());
         response.setPageKey(page.getPageKey());
         response.setTitle(page.getPublishedTitle() != null ? page.getPublishedTitle() : page.getTitle());
         response.setPath(page.getPath());
@@ -243,12 +244,12 @@ public class SitePagePublishService {
         if (host.isEmpty()) {
             return false;
         }
-        Long count = siteMapper.selectCount(
+        Site site = siteMapper.selectOne(
                 new LambdaQueryWrapper<Site>()
                         .eq(Site::getTestDomain, host)
-                        .eq(Site::getServiceStatus, STATUS_ACTIVE)
+                        .last("LIMIT 1")
         );
-        return count != null && count > 0;
+        return site != null && site.isPubliclyAvailableAt(LocalDateTime.now(ZoneOffset.UTC));
     }
 
     private Long requireWorkspaceId(AuthPrincipal principal) {

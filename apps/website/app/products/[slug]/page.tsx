@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { parseThemeConfig } from '@cj/shared';
+import { parseSiteBrandConfig, parseThemeConfig } from '@cj/shared';
 import { ProductGallery } from '../../components/ProductGallery';
 import { ProductInquiryForm } from '../../components/ProductInquiryForm';
 import { PublicSiteShell } from '../../components/PublicSiteShell';
@@ -25,8 +25,9 @@ export async function generateMetadata({ params }: ProductDetailPageProps): Prom
     };
   }
 
+  const brand = parseSiteBrandConfig(result.data.siteBrandJson);
   return {
-    title: `${result.data.name} | ${result.data.siteName}`,
+    title: `${result.data.name} | ${brand.brandName || result.data.siteName}`,
   };
 }
 
@@ -61,6 +62,7 @@ export default async function PublicProductDetailPage({ params }: ProductDetailP
       activePath={`/products/${product.slug}`}
       navPages={product.navPages}
       theme={theme}
+      siteBrandJson={product.siteBrandJson}
       footerMeta={`${product.host} · v${product.publishedVersionNo}`}
     >
       <article

@@ -26,6 +26,9 @@ public class PublicSitePageResponse {
     /** 站点主题配置 JSON，非空 */
     private String themeConfigJson;
 
+    /** 客户独立站已发布品牌与联系方式快照 JSON，未发布时为空（Q52） */
+    private String siteBrandJson;
+
     /** 页面标识，如 home */
     private String pageKey;
 
@@ -96,6 +99,14 @@ public class PublicSitePageResponse {
 
     public void setThemeConfigJson(String themeConfigJson) {
         this.themeConfigJson = themeConfigJson;
+    }
+
+    public String getSiteBrandJson() {
+        return siteBrandJson;
+    }
+
+    public void setSiteBrandJson(String siteBrandJson) {
+        this.siteBrandJson = siteBrandJson;
     }
 
     public String getPageKey() {

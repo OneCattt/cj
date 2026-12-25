@@ -3,13 +3,21 @@ package com.cj.cms.controller;
 import com.cj.cms.common.ApiResponse;
 import com.cj.cms.dto.AuditLogPageResponse;
 import com.cj.cms.dto.EnterpriseOnboardingResponse;
+import com.cj.cms.dto.ExpiryScanResultResponse;
 import com.cj.cms.dto.ImpersonationSessionResponse;
+import com.cj.cms.dto.ManualSuspendRequest;
+import com.cj.cms.dto.PlatformBrandResponse;
 import com.cj.cms.dto.PlatformSiteItemResponse;
+import com.cj.cms.dto.RenewSiteRequest;
+import com.cj.cms.dto.SiteRenewalRecordResponse;
 import com.cj.cms.dto.StartImpersonationRequest;
 import com.cj.cms.dto.UpdateAccountStatusRequest;
+import com.cj.cms.dto.UpdatePlatformBrandRequest;
 import com.cj.cms.dto.UpdateWorkspaceQuotasRequest;
 import com.cj.cms.security.AuthPrincipal;
+import com.cj.cms.service.BrandSettingsService;
 import com.cj.cms.service.PlatformGovernanceService;
+import com.cj.cms.service.SiteLifecycleService;
 import com.cj.cms.service.SystemAuditLogService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,11 +25,14 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 /**
@@ -32,13 +43,19 @@ import java.util.List;
 public class PlatformGovernanceController {
 
     private final PlatformGovernanceService governanceService;
+    private final SiteLifecycleService siteLifecycleService;
+    private final BrandSettingsService brandSettingsService;
     private final SystemAuditLogService auditLogService;
 
     public PlatformGovernanceController(
             PlatformGovernanceService governanceService,
+            SiteLifecycleService siteLifecycleService,
+            BrandSettingsService brandSettingsService,
             SystemAuditLogService auditLogService
     ) {
         this.governanceService = governanceService;
+        this.siteLifecycleService = siteLifecycleService;
+        this.brandSettingsService = brandSettingsService;
         this.auditLogService = auditLogService;
     }
 
@@ -127,5 +144,106 @@ public class PlatformGovernanceController {
             @RequestParam(name = "workspaceId", required = false) Long workspaceId
     ) {
         return ApiResponse.ok(governanceService.listImpersonationSessions(workspaceId));
+    }
+
+    /**
+     * 平台管理员手工停服指定站点（Issue #11 · Q23、ADR-0004）。
+     */
+    @PostMapping("/sites/{siteId}/suspend")
+    public ApiResponse<PlatformSiteItemResponse> suspendSite(
+            @PathVariable Long siteId,
+            @Valid @RequestBody(required = false) ManualSuspendRequest request,
+            @AuthenticationPrincipal AuthPrincipal operator
+    ) {
+        String reason = request == null ? "平台手工停服" : request.getReason();
+        return ApiResponse.ok("站点已手工停服", siteLifecycleService.setManualSuspended(siteId, true, reason, operator));
+    }
+
+    /**
+     * 平台管理员解除手工停服（若存在到期停服或回收站状态则仍保留限制，Issue #11 · ADR-0004）。
+     */
+    @PostMapping("/sites/{siteId}/resume")
+    public ApiResponse<PlatformSiteItemResponse> resumeSite(
+            @PathVariable Long siteId,
+            @Valid @RequestBody(required = false) ManualSuspendRequest request,
+            @AuthenticationPrincipal AuthPrincipal operator
+    ) {
+        String reason = request == null ? "平台解除手工停服" : request.getReason();
+        return ApiResponse.ok("已解除手工停服", siteLifecycleService.setManualSuspended(siteId, false, reason, operator));
+    }
+
+    /**
+     * 将站点逻辑删除移入回收站（立即停止公开访问，保留全部历史数据，Issue #11 · Q28）。
+     */
+    @PostMapping("/sites/{siteId}/recycle")
+    public ApiResponse<PlatformSiteItemResponse> recycleSite(
+            @PathVariable Long siteId,
+            @Valid @RequestBody(required = false) ManualSuspendRequest request,
+            @AuthenticationPrincipal AuthPrincipal operator
+    ) {
+        String reason = request == null ? "平台移入回收站" : request.getReason();
+        return ApiResponse.ok("站点已移入回收站", siteLifecycleService.moveToRecycleBin(siteId, reason, operator));
+    }
+
+    /**
+     * 从回收站恢复站点（不解除手工停服与到期限制，Issue #11 · Q28、ADR-0004）。
+     */
+    @PostMapping("/sites/{siteId}/restore")
+    public ApiResponse<PlatformSiteItemResponse> restoreSite(
+            @PathVariable Long siteId,
+            @Valid @RequestBody(required = false) ManualSuspendRequest request,
+            @AuthenticationPrincipal AuthPrincipal operator
+    ) {
+        String reason = request == null ? "平台从回收站恢复" : request.getReason();
+        return ApiResponse.ok("站点已从回收站恢复", siteLifecycleService.restoreFromRecycleBin(siteId, reason, operator));
+    }
+
+    /**
+     * 手动按月/按年续期站点并记录流水，幂等防重（Issue #12 · Q29、Q56）。
+     */
+    @PostMapping("/sites/{siteId}/renew")
+    public ApiResponse<SiteRenewalRecordResponse> renewSite(
+            @PathVariable Long siteId,
+            @Valid @RequestBody RenewSiteRequest request,
+            @AuthenticationPrincipal AuthPrincipal operator
+    ) {
+        SiteRenewalRecordResponse res = siteLifecycleService.renewSite(siteId, request, operator);
+        String msg = res.isNewlyCreated() ? "站点续期成功" : "该续期请求已处理，未重复延长";
+        return ApiResponse.ok(msg, res);
+    }
+
+    /**
+     * 查看指定站点的续期流水记录。
+     */
+    @GetMapping("/sites/{siteId}/renewals")
+    public ApiResponse<List<SiteRenewalRecordResponse>> listSiteRenewals(@PathVariable Long siteId) {
+        return ApiResponse.ok(siteLifecycleService.listRenewalRecords(siteId));
+    }
+
+    /**
+     * 手动触发一次全平台站点到期提醒与宽限期停服巡检（Issue #12 · Q29）。
+     */
+    @PostMapping("/sites/expiry-scan")
+    public ApiResponse<ExpiryScanResultResponse> runExpiryScan(@AuthenticationPrincipal AuthPrincipal operator) {
+        return ApiResponse.ok("到期巡检执行完成", siteLifecycleService.runExpiryCheckAt(LocalDateTime.now(ZoneOffset.UTC), operator));
+    }
+
+    /**
+     * 获取平台品牌配置（Issue #13 · Q52）。
+     */
+    @GetMapping("/brand")
+    public ApiResponse<PlatformBrandResponse> getPlatformBrand() {
+        return ApiResponse.ok(brandSettingsService.getPlatformBrand());
+    }
+
+    /**
+     * 更新平台品牌配置（仅更新平台名称/Logo/版权/域名，不影响客户独立站，Issue #13 · Q52）。
+     */
+    @PutMapping("/brand")
+    public ApiResponse<PlatformBrandResponse> updatePlatformBrand(
+            @Valid @RequestBody UpdatePlatformBrandRequest request,
+            @AuthenticationPrincipal AuthPrincipal operator
+    ) {
+        return ApiResponse.ok("平台品牌配置已保存", brandSettingsService.updatePlatformBrand(request, operator));
     }
 }

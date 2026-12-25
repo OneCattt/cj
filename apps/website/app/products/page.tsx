@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { parseThemeConfig } from '@cj/shared';
+import { parseSiteBrandConfig, parseThemeConfig } from '@cj/shared';
 import { PublicSiteShell } from '../components/PublicSiteShell';
 import { fetchPublicProducts, resolveRequestHost } from '../lib/public-site';
 
@@ -16,8 +16,9 @@ export async function generateMetadata(): Promise<Metadata> {
       robots: { index: false, follow: false },
     };
   }
+  const brand = parseSiteBrandConfig(result.data.siteBrandJson);
   return {
-    title: `Products | ${result.data.siteName}`,
+    title: `Products | ${brand.brandName || result.data.siteName}`,
   };
 }
 
@@ -51,6 +52,7 @@ export default async function PublicProductsListPage() {
       activePath="/products"
       navPages={data.navPages}
       theme={theme}
+      siteBrandJson={data.siteBrandJson}
     >
       <section style={{ padding: '32px 0 56px' }}>
         <div className="cj-container">

@@ -53,6 +53,9 @@ public class WorkspaceDashboardResponse {
     /** 最近积分流水，按时间倒序 */
     private List<CreditLedgerItem> recentCreditLedgers;
 
+    /** 代运营上下文信息，普通客户账号登录时为空（Q24） */
+    private ImpersonationContext impersonation;
+
     public String getWorkspaceId() {
         return workspaceId;
     }
@@ -171,6 +174,74 @@ public class WorkspaceDashboardResponse {
 
     public void setRecentCreditLedgers(List<CreditLedgerItem> recentCreditLedgers) {
         this.recentCreditLedgers = recentCreditLedgers;
+    }
+
+    public ImpersonationContext getImpersonation() {
+        return impersonation;
+    }
+
+    public void setImpersonation(ImpersonationContext impersonation) {
+        this.impersonation = impersonation;
+    }
+
+    /**
+     * 当前代运营会话上下文摘要（用于工作台醒目展示操作人、原因与隐私权限）。
+     */
+    public static class ImpersonationContext {
+        /** 代运营会话 ID */
+        private String sessionId;
+
+        /** 实际执行代运营的平台管理员账号 */
+        private String adminUsername;
+
+        /** 实际平台管理员显示名称 */
+        private String adminDisplayName;
+
+        /** 登记的代运营原因 */
+        private String reason;
+
+        /** 是否具备询盘等隐私数据访问权限 */
+        private boolean allowPrivacyAccess;
+
+        public String getSessionId() {
+            return sessionId;
+        }
+
+        public void setSessionId(String sessionId) {
+            this.sessionId = sessionId;
+        }
+
+        public String getAdminUsername() {
+            return adminUsername;
+        }
+
+        public void setAdminUsername(String adminUsername) {
+            this.adminUsername = adminUsername;
+        }
+
+        public String getAdminDisplayName() {
+            return adminDisplayName;
+        }
+
+        public void setAdminDisplayName(String adminDisplayName) {
+            this.adminDisplayName = adminDisplayName;
+        }
+
+        public String getReason() {
+            return reason;
+        }
+
+        public void setReason(String reason) {
+            this.reason = reason;
+        }
+
+        public boolean isAllowPrivacyAccess() {
+            return allowPrivacyAccess;
+        }
+
+        public void setAllowPrivacyAccess(boolean allowPrivacyAccess) {
+            this.allowPrivacyAccess = allowPrivacyAccess;
+        }
     }
 
     /**

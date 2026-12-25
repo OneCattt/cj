@@ -67,3 +67,6 @@ cj:
   storage:
     local-dir: ${CJ_STORAGE_LOCAL_DIR:./.local-data/media}
     max-image-size-bytes: 10485760
+  mail:
+    enabled: ${CJ_MAIL_ENABLED:false}
+    from: ${CJ_MAIL_FROM:no-reply@cj-cms.local}

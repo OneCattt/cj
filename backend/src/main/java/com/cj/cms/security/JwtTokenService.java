@@ -15,7 +15,7 @@ import java.util.Optional;
 
 /**
  * JWT 令牌签发与校验服务。
- * 签名密钥来自持久化配置，服务重启后已签发且未过期的令牌仍可校验通过。
+ * 支持平台管理员令牌、外贸企业令牌与短有效期代运营会话令牌（Q24）。
  */
 @Service
 public class JwtTokenService {
@@ -36,8 +36,15 @@ public class JwtTokenService {
      * 为指定认证主体签发 JWT 访问令牌。
      */
     public String generateToken(AuthPrincipal principal) {
+        return generateTokenWithTtl(principal, expirationSeconds);
+    }
+
+    /**
+     * 为指定认证主体签发指定有效期的 JWT 访问令牌（用于代运营短时会话）。
+     */
+    public String generateTokenWithTtl(AuthPrincipal principal, long ttlSeconds) {
         Instant now = Instant.now();
-        Instant expiry = now.plusSeconds(expirationSeconds);
+        Instant expiry = now.plusSeconds(ttlSeconds);
         var builder = Jwts.builder()
                 .subject(String.valueOf(principal.userId()))
                 .claim("username", principal.username())
@@ -47,6 +54,10 @@ public class JwtTokenService {
                 .expiration(Date.from(expiry));
         if (principal.workspaceId() != null) {
             builder.claim("workspaceId", principal.workspaceId());
+        }
+        if (principal.impersonationSessionId() != null) {
+            builder.claim("impersonationSessionId", principal.impersonationSessionId());
+            builder.claim("privacyAccessAllowed", principal.privacyAccessAllowed());
         }
         return builder.signWith(secretKey).compact();
     }
@@ -67,7 +78,13 @@ public class JwtTokenService {
             String role = claims.get("role", String.class);
             Number wsNum = claims.get("workspaceId", Number.class);
             Long workspaceId = wsNum == null ? null : wsNum.longValue();
-            return Optional.of(new AuthPrincipal(userId, username, displayName, role, workspaceId));
+            Number impNum = claims.get("impersonationSessionId", Number.class);
+            Long impSessionId = impNum == null ? null : impNum.longValue();
+            Boolean privacyAllowed = claims.get("privacyAccessAllowed", Boolean.class);
+            boolean allowPrivacy = impSessionId == null || Boolean.TRUE.equals(privacyAllowed);
+            return Optional.of(new AuthPrincipal(
+                    userId, username, displayName, role, workspaceId, impSessionId, allowPrivacy, null
+            ));
         } catch (JwtException | IllegalArgumentException ex) {
             return Optional.empty();
         }

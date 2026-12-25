@@ -56,6 +56,7 @@ public class ProductPublishService {
     private final SiteProductMapper siteProductMapper;
     private final SiteProductVersionMapper siteProductVersionMapper;
     private final MediaAssetMapper mediaAssetMapper;
+    private final SystemAuditLogService auditLogService;
     private final CjProperties cjProperties;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -66,6 +67,7 @@ public class ProductPublishService {
             SiteProductMapper siteProductMapper,
             SiteProductVersionMapper siteProductVersionMapper,
             MediaAssetMapper mediaAssetMapper,
+            SystemAuditLogService auditLogService,
             CjProperties cjProperties,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -75,6 +77,7 @@ public class ProductPublishService {
         this.siteProductMapper = siteProductMapper;
         this.siteProductVersionMapper = siteProductVersionMapper;
         this.mediaAssetMapper = mediaAssetMapper;
+        this.auditLogService = auditLogService;
         this.cjProperties = cjProperties;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -153,6 +156,14 @@ public class ProductPublishService {
 
             log.info("产品单独发布成功: workspaceId={}, siteId={}, productId={}, slug={}, versionNo={}, images={}",
                     workspaceId, site.getId(), product.getId(), product.getSlug(), nextVersion, verifiedImages.size());
+            auditLogService.recordIfImpersonating(
+                    principal,
+                    "PRODUCT_PUBLISH",
+                    site.getId(),
+                    "SITE_PRODUCT",
+                    String.valueOf(product.getId()),
+                    Map.of("slug", product.getSlug(), "versionNo", nextVersion)
+            );
 
             PublishProductResponse resp = new PublishProductResponse();
             resp.setProductId(String.valueOf(product.getId()));

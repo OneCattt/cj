@@ -37,6 +37,7 @@ export interface EnterpriseOnboardingResponse {
   username: string;
   displayName: string;
   accountStatus: 'ACTIVE' | 'DISABLED';
+  siteCount?: number;
   maxSites: number;
   maxStorageBytes: number;
   maxDomainsPerSite: number;
@@ -215,6 +216,65 @@ export interface PublicProductDetailResponse {
   lastPublishedTime: string | null;
 }
 
+export interface SubmitInquiryRequest {
+  submissionKey: string;
+  productSlug?: string;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone?: string;
+  buyerCompany?: string;
+  quantity?: string;
+  message: string;
+  sourcePageUrl?: string;
+  sourcePath?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  referrerUrl?: string;
+  visitorKey?: string;
+}
+
+export interface SubmitInquiryResponse {
+  inquiryId: string;
+  newlyCreated: boolean;
+  submittedTime: string;
+}
+
+export interface WorkspaceInquiryItem {
+  id: string;
+  siteId: string;
+  siteName: string;
+  siteHost: string;
+  productId: string | null;
+  productSlug: string;
+  productName: string;
+  productModelNo: string;
+  productVersionNo: number;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  buyerCompany: string;
+  quantity: string;
+  message: string;
+  sourcePageUrl: string;
+  sourcePath: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  referrerUrl: string;
+  clientIp: string;
+  userAgent: string;
+  status: 'NEW' | 'READ' | 'REPLIED';
+  createTime: string;
+}
+
+export interface WorkspaceInquiryPageResponse {
+  page: number;
+  pageSize: number;
+  total: number;
+  items: WorkspaceInquiryItem[];
+}
+
 export interface SiteThemeConfig {
   primaryColor: string;
   accentColor: string;
@@ -296,6 +356,14 @@ export interface SiteDetailResponse {
   pages: SitePageSummary[];
 }
 
+export interface WorkspaceImpersonationContext {
+  sessionId: string;
+  adminUsername: string;
+  adminDisplayName: string;
+  reason: string;
+  allowPrivacyAccess: boolean;
+}
+
 export interface WorkspaceDashboardResponse {
   workspaceId: string;
   workspaceCode: string;
@@ -312,6 +380,118 @@ export interface WorkspaceDashboardResponse {
   aiCreditReserved: number;
   sites: SiteSummaryResponse[];
   recentCreditLedgers: CreditLedgerItem[];
+  impersonation?: WorkspaceImpersonationContext | null;
+}
+
+export interface NotificationItem {
+  id: string;
+  siteId: string | null;
+  eventType: string;
+  sourceType: string;
+  sourceId: string;
+  title: string;
+  content: string;
+  read: boolean;
+  readTime: string | null;
+  createTime: string;
+}
+
+export interface EmailDeliveryItem {
+  id: string;
+  siteId: string | null;
+  eventType: string;
+  sourceType: string;
+  sourceId: string;
+  recipientEmail: string;
+  subject: string;
+  status: 'PENDING' | 'SENT' | 'FAILED';
+  attemptCount: number;
+  lastErrorType: string;
+  lastErrorMessage: string;
+  lastDurationMs: number;
+  lastAttemptTime: string | null;
+  sentTime: string | null;
+  createTime: string;
+}
+
+export interface NotificationCenterResponse {
+  unreadCount: number;
+  failedEmailCount: number;
+  notifications: NotificationItem[];
+  emailDeliveries: EmailDeliveryItem[];
+}
+
+export interface UpdateWorkspaceQuotasRequest {
+  maxSites?: number;
+  maxStorageBytes?: number;
+  maxDomainsPerSite?: number;
+  maxLanguagesPerSite?: number;
+  reason?: string;
+}
+
+export interface UpdateAccountStatusRequest {
+  status: 'ACTIVE' | 'DISABLED';
+  reason?: string;
+}
+
+export interface PlatformSiteItem {
+  siteId: string;
+  workspaceId: string;
+  workspaceCode: string;
+  enterpriseName: string;
+  siteName: string;
+  slug: string;
+  testDomain: string;
+  serviceStatus: 'ACTIVE' | 'MANUAL_SUSPENDED' | 'EXPIRED_SUSPENDED';
+  publishStatus: 'DRAFT' | 'PUBLISHED';
+  defaultLanguage: string;
+  createTime: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  operatorType: string;
+  operatorId: string;
+  operatorUsername: string;
+  operatorDisplayName: string;
+  impersonationSessionId: string | null;
+  action: string;
+  targetWorkspaceId: string | null;
+  targetSiteId: string | null;
+  targetType: string;
+  targetId: string;
+  reason: string;
+  detailJson: string | null;
+  createTime: string;
+}
+
+export interface AuditLogPageResponse {
+  page: number;
+  pageSize: number;
+  total: number;
+  items: AuditLogItem[];
+}
+
+export interface StartImpersonationRequest {
+  workspaceId: string;
+  reason: string;
+  allowPrivacyAccess: boolean;
+}
+
+export interface ImpersonationSessionResponse {
+  sessionId: string;
+  adminId: string;
+  adminUsername: string;
+  adminDisplayName: string;
+  targetWorkspaceId: string;
+  targetEnterpriseName: string;
+  reason: string;
+  allowPrivacyAccess: boolean;
+  status: 'ACTIVE' | 'ENDED';
+  startedAt: string;
+  expiresAt: string;
+  endedAt: string | null;
+  accessToken?: string | null;
 }
 
 export class ApiError extends Error {

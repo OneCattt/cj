@@ -45,6 +45,7 @@ public class WorkspaceProductService {
     private final SiteMapper siteMapper;
     private final SiteProductMapper siteProductMapper;
     private final MediaAssetMapper mediaAssetMapper;
+    private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
@@ -52,12 +53,14 @@ public class WorkspaceProductService {
             SiteMapper siteMapper,
             SiteProductMapper siteProductMapper,
             MediaAssetMapper mediaAssetMapper,
+            SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
     ) {
         this.siteMapper = siteMapper;
         this.siteProductMapper = siteProductMapper;
         this.mediaAssetMapper = mediaAssetMapper;
+        this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
     }
@@ -145,6 +148,14 @@ public class WorkspaceProductService {
 
             log.info("创建产品草稿成功: workspaceId={}, siteId={}, productId={}, slug={}, images={}",
                     workspaceId, site.getId(), product.getId(), slug, images.size());
+            auditLogService.recordIfImpersonating(
+                    principal,
+                    "PRODUCT_CREATE",
+                    site.getId(),
+                    "SITE_PRODUCT",
+                    String.valueOf(product.getId()),
+                    Map.of("name", name, "modelNo", modelNo, "slug", slug)
+            );
             return toDetail(site, product, true);
         });
     }
@@ -189,6 +200,14 @@ public class WorkspaceProductService {
 
             log.info("更新产品草稿成功: workspaceId={}, siteId={}, productId={}, version={}, images={}",
                     workspaceId, site.getId(), product.getId(), product.getVersion(), images.size());
+            auditLogService.recordIfImpersonating(
+                    principal,
+                    "PRODUCT_UPDATE",
+                    site.getId(),
+                    "SITE_PRODUCT",
+                    String.valueOf(product.getId()),
+                    Map.of("name", name, "modelNo", modelNo, "version", product.getVersion())
+            );
             return toDetail(site, product, false);
         });
     }
@@ -214,6 +233,14 @@ public class WorkspaceProductService {
             siteProductMapper.deleteById(product.getId());
             log.info("逻辑删除产品草稿: workspaceId={}, siteId={}, productId={}, userId={}",
                     workspaceId, site.getId(), product.getId(), principal.userId());
+            auditLogService.recordIfImpersonating(
+                    principal,
+                    "PRODUCT_DELETE",
+                    site.getId(),
+                    "SITE_PRODUCT",
+                    String.valueOf(product.getId()),
+                    Map.of("name", product.getName())
+            );
         });
     }
 

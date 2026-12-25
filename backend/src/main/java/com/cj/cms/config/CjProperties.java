@@ -31,6 +31,9 @@ public class CjProperties {
     /** 媒体文件本地存储配置（后续可平滑切换至对象存储） */
     private Storage storage = new Storage();
 
+    /** 邮件提醒发送配置（Q57） */
+    private Mail mail = new Mail();
+
     public Brand getBrand() {
         return brand;
     }
@@ -77,6 +80,14 @@ public class CjProperties {
 
     public void setStorage(Storage storage) {
         this.storage = storage;
+    }
+
+    public Mail getMail() {
+        return mail;
+    }
+
+    public void setMail(Mail mail) {
+        this.mail = mail;
     }
 
     /**
@@ -278,6 +289,33 @@ public class CjProperties {
 
         public void setMaxImageSizeBytes(long maxImageSizeBytes) {
             this.maxImageSizeBytes = maxImageSizeBytes;
+        }
+    }
+
+    /**
+     * SMTP 邮件通知配置（Q57）。
+     */
+    public static class Mail {
+        /** 是否启用真实 SMTP 邮件投递，未启用时投递标记失败并保留可重试任务 */
+        private boolean enabled = false;
+
+        /** 发件人邮箱地址 */
+        private String from = "no-reply@cj-cms.local";
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getFrom() {
+            return from;
+        }
+
+        public void setFrom(String from) {
+            this.from = from;
         }
     }
 }

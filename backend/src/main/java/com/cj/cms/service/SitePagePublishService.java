@@ -25,6 +25,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 站点页面草稿编辑、手动发布及访客域名解析服务（Q6、Q44、Q48、Q49、Q58）。
@@ -40,6 +41,7 @@ public class SitePagePublishService {
     private final SitePageMapper sitePageMapper;
     private final SitePageVersionMapper sitePageVersionMapper;
     private final ProductPublishService productPublishService;
+    private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
@@ -48,6 +50,7 @@ public class SitePagePublishService {
             SitePageMapper sitePageMapper,
             SitePageVersionMapper sitePageVersionMapper,
             ProductPublishService productPublishService,
+            SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
     ) {
@@ -55,6 +58,7 @@ public class SitePagePublishService {
         this.sitePageMapper = sitePageMapper;
         this.sitePageVersionMapper = sitePageVersionMapper;
         this.productPublishService = productPublishService;
+        this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
     }
@@ -94,6 +98,14 @@ public class SitePagePublishService {
             page.setUpdateUserId(principal.userId());
             page.setUpdateTime(now);
             sitePageMapper.updateById(page);
+            auditLogService.recordIfImpersonating(
+                    principal,
+                    "PAGE_DRAFT_UPDATE",
+                    site.getId(),
+                    "SITE_PAGE",
+                    String.valueOf(page.getId()),
+                    Map.of("path", page.getPath(), "title", normalizedTitle)
+            );
             return toDraftResponse(site, page);
         });
     }
@@ -150,6 +162,14 @@ public class SitePagePublishService {
 
             log.info("页面发布成功: workspaceId={}, siteId={}, pageId={}, path={}, versionNo={}",
                     workspaceId, site.getId(), page.getId(), page.getPath(), nextVersion);
+            auditLogService.recordIfImpersonating(
+                    principal,
+                    "PAGE_PUBLISH",
+                    site.getId(),
+                    "SITE_PAGE",
+                    String.valueOf(page.getId()),
+                    Map.of("path", page.getPath(), "versionNo", nextVersion)
+            );
 
             PublishPageResponse response = new PublishPageResponse();
             response.setPageId(String.valueOf(page.getId()));

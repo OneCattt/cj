@@ -4,16 +4,22 @@ import com.cj.cms.common.ApiResponse;
 import com.cj.cms.dto.PublicProductDetailResponse;
 import com.cj.cms.dto.PublicProductListResponse;
 import com.cj.cms.dto.PublicSitePageResponse;
+import com.cj.cms.dto.SubmitInquiryRequest;
+import com.cj.cms.dto.SubmitInquiryResponse;
 import com.cj.cms.service.ProductPublishService;
+import com.cj.cms.service.SiteInquiryService;
 import com.cj.cms.service.SitePagePublishService;
 import com.cj.cms.service.WorkspaceMediaService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -28,13 +34,16 @@ public class PublicSiteController {
 
     private final SitePagePublishService sitePagePublishService;
     private final ProductPublishService productPublishService;
+    private final SiteInquiryService siteInquiryService;
 
     public PublicSiteController(
             SitePagePublishService sitePagePublishService,
-            ProductPublishService productPublishService
+            ProductPublishService productPublishService,
+            SiteInquiryService siteInquiryService
     ) {
         this.sitePagePublishService = sitePagePublishService;
         this.productPublishService = productPublishService;
+        this.siteInquiryService = siteInquiryService;
     }
 
     /**
@@ -110,6 +119,26 @@ public class PublicSiteController {
     }
 
     /**
+     * 买家在公开站点提交询盘（按访问域名识别站点，按 submissionKey 幂等防重，Issue #6）。
+     */
+    @PostMapping("/inquiries")
+    public ResponseEntity<ApiResponse<SubmitInquiryResponse>> submitInquiry(
+            @RequestParam(name = "host", required = false) String host,
+            @Valid @RequestBody SubmitInquiryRequest requestBody,
+            HttpServletRequest request
+    ) {
+        String effectiveHost = resolveEffectiveHost(host, request);
+        String clientIp = resolveClientIp(request);
+        String userAgent = request.getHeader(HttpHeaders.USER_AGENT);
+        SubmitInquiryResponse result = siteInquiryService.submitPublicInquiry(
+                effectiveHost, requestBody, clientIp, userAgent
+        );
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok("Inquiry submitted", result));
+    }
+
+    /**
      * 供 Caddy On-Demand TLS {@code ask} 回调校验域名归属与服务状态（Q51、Q58）。
      * 仅返回 HTTP 200（允许签发证书）或 HTTP 404（拒绝签发），不泄露站点明细。
      */
@@ -130,5 +159,14 @@ public class PublicSiteController {
             return forwardedHost;
         }
         return request.getHeader(HttpHeaders.HOST);
+    }
+
+    private String resolveClientIp(HttpServletRequest request) {
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+        if (forwardedFor != null && !forwardedFor.isBlank()) {
+            int commaIdx = forwardedFor.indexOf(',');
+            return (commaIdx >= 0 ? forwardedFor.substring(0, commaIdx) : forwardedFor).trim();
+        }
+        return request.getRemoteAddr();
     }
 }

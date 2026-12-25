@@ -48,6 +48,7 @@ public class WorkspaceSiteService {
     private final SiteTemplateMapper siteTemplateMapper;
     private final SiteMapper siteMapper;
     private final SitePageMapper sitePageMapper;
+    private final SystemAuditLogService auditLogService;
     private final CjProperties cjProperties;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -57,6 +58,7 @@ public class WorkspaceSiteService {
             SiteTemplateMapper siteTemplateMapper,
             SiteMapper siteMapper,
             SitePageMapper sitePageMapper,
+            SystemAuditLogService auditLogService,
             CjProperties cjProperties,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -65,6 +67,7 @@ public class WorkspaceSiteService {
         this.siteTemplateMapper = siteTemplateMapper;
         this.siteMapper = siteMapper;
         this.sitePageMapper = sitePageMapper;
+        this.auditLogService = auditLogService;
         this.cjProperties = cjProperties;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -240,6 +243,14 @@ public class WorkspaceSiteService {
 
             log.info("站点创建成功: workspaceId={}, siteId={}, slug={}, templateCode={}, pages={}",
                     workspace.getId(), site.getId(), slug, template.getCode(), copiedPages.size());
+            auditLogService.recordIfImpersonating(
+                    principal,
+                    "SITE_CREATE",
+                    site.getId(),
+                    "SITE",
+                    String.valueOf(site.getId()),
+                    Map.of("siteName", site.getName(), "testDomain", site.getTestDomain())
+            );
             return toSiteSummary(site, copiedPages.size(), true);
         });
     }

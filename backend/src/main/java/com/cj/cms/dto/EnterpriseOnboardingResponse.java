@@ -28,6 +28,9 @@ public class EnterpriseOnboardingResponse {
     /** 账号状态，枚举值：ACTIVE（启用）、DISABLED（停用） */
     private String accountStatus;
 
+    /** 当前已建站点数，单位：个 */
+    private int siteCount;
+
     /** 最大站点数，单位：个 */
     private int maxSites;
 
@@ -106,6 +109,14 @@ public class EnterpriseOnboardingResponse {
 
     public void setAccountStatus(String accountStatus) {
         this.accountStatus = accountStatus;
+    }
+
+    public int getSiteCount() {
+        return siteCount;
+    }
+
+    public void setSiteCount(int siteCount) {
+        this.siteCount = siteCount;
     }
 
     public int getMaxSites() {

@@ -13,11 +13,34 @@ import {
   SiteTemplateResponse,
   WorkspaceDashboardResponse,
 } from '@cj/shared';
+import { InquiryInboxPanel } from './components/InquiryInboxPanel';
+import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { PageDraftPanel } from './components/PageDraftPanel';
 import { SiteProductsPanel } from './components/SiteProductsPanel';
 
 const TOKEN_STORAGE_KEY = 'cj_workspace_token';
+const IMPERSONATION_TOKEN_KEY = 'cj_workspace_impersonation_token';
 const ACTIVE_SITE_STORAGE_KEY = 'cj_workspace_active_site_id';
+
+function readInitialToken(): string | null {
+  if (typeof window !== 'undefined') {
+    const hash = window.location.hash || '';
+    if (hash.startsWith('#impersonation=')) {
+      const impToken = decodeURIComponent(hash.slice('#impersonation='.length)).trim();
+      if (impToken) {
+        sessionStorage.setItem(IMPERSONATION_TOKEN_KEY, impToken);
+        localStorage.removeItem(ACTIVE_SITE_STORAGE_KEY);
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        return impToken;
+      }
+    }
+    const existingImp = sessionStorage.getItem(IMPERSONATION_TOKEN_KEY);
+    if (existingImp) {
+      return existingImp;
+    }
+  }
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
 
 const LEDGER_TYPE_LABEL: Record<string, string> = {
   INITIAL_GRANT: '开户初始赠送',
@@ -41,7 +64,7 @@ function generateSiteRequestKey(): string {
 }
 
 export default function App() {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_STORAGE_KEY));
+  const [token, setToken] = useState<string | null>(() => readInitialToken());
 
   // 登录表单状态
   const [username, setUsername] = useState('');
@@ -55,6 +78,9 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // 工作空间总览标签：overview | inquiries | notifications
+  const [workspaceTab, setWorkspaceTab] = useState<'overview' | 'inquiries' | 'notifications'>('overview');
+
   // 当前选中的站点（null 表示工作空间总览视图）
   const [activeSiteId, setActiveSiteId] = useState<string | null>(() =>
     localStorage.getItem(ACTIVE_SITE_STORAGE_KEY)
@@ -62,7 +88,7 @@ export default function App() {
   const [siteDetail, setSiteDetail] = useState<SiteDetailResponse | null>(null);
   const [siteDetailLoading, setSiteDetailLoading] = useState(false);
   const [siteDetailError, setSiteDetailError] = useState<string | null>(null);
-  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'products'>('pages');
+  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'products' | 'inquiries'>('pages');
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [publishingPageId, setPublishingPageId] = useState<string | null>(null);
   const [pageActionFeedback, setPageActionFeedback] = useState<{
@@ -83,6 +109,7 @@ export default function App() {
   } | null>(null);
 
   const handleLogout = useCallback(() => {
+    sessionStorage.removeItem(IMPERSONATION_TOKEN_KEY);
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     localStorage.removeItem(ACTIVE_SITE_STORAGE_KEY);
     setToken(null);
@@ -95,6 +122,23 @@ export default function App() {
     setLoadError(null);
     setCreateFeedback(null);
   }, []);
+
+  const handleEndImpersonation = useCallback(async () => {
+    if (token) {
+      try {
+        await apiRequest('/api/workspace/impersonation/end', { method: 'POST', token });
+      } catch {
+        // 即使会话已失效也清理本地令牌
+      }
+    }
+    sessionStorage.removeItem(IMPERSONATION_TOKEN_KEY);
+    localStorage.removeItem(ACTIVE_SITE_STORAGE_KEY);
+    setToken(localStorage.getItem(TOKEN_STORAGE_KEY));
+    setDashboard(null);
+    setActiveSiteId(null);
+    setSiteDetail(null);
+    setEditingPageId(null);
+  }, [token]);
 
   const selectSite = useCallback((siteId: string | null) => {
     latestSiteRequestRef.current += 1;
@@ -243,6 +287,7 @@ export default function App() {
         body: { username: username.trim(), password },
       });
       localStorage.removeItem(ACTIVE_SITE_STORAGE_KEY);
+      sessionStorage.removeItem(IMPERSONATION_TOKEN_KEY);
       localStorage.setItem(TOKEN_STORAGE_KEY, res.data.accessToken);
       setActiveSiteId(null);
       setToken(res.data.accessToken);
@@ -354,6 +399,24 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50">
+      {dashboard?.impersonation && (
+        <div className="bg-amber-500 text-amber-950 text-xs font-medium">
+          <div className="mx-auto max-w-6xl px-6 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              代运营模式 · 实际操作人：{dashboard.impersonation.adminDisplayName}（
+              {dashboard.impersonation.adminUsername}） · 原因：{dashboard.impersonation.reason} · 隐私权限：
+              {dashboard.impersonation.allowPrivacyAccess ? '已授权' : '未授权（不可读询盘）'}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleEndImpersonation()}
+              className="rounded bg-amber-950 px-2.5 py-1 text-white hover:bg-amber-900 cursor-pointer"
+            >
+              结束代运营
+            </button>
+          </div>
+        </div>
+      )}
       <header className="bg-white border-b border-slate-200">
         <div className="mx-auto max-w-6xl px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -466,6 +529,7 @@ export default function App() {
               </div>
             ) : siteDetail && editingPageId && token ? (
               <PageDraftPanel
+                key={`${siteDetail.site.id}-${editingPageId}`}
                 token={token}
                 siteId={siteDetail.site.id}
                 pageId={editingPageId}
@@ -536,10 +600,30 @@ export default function App() {
                   >
                     产品管理
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteSectionTab('inquiries')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'inquiries'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    站点询盘
+                  </button>
                 </div>
 
-                {siteSectionTab === 'products' && token ? (
+                {siteSectionTab === 'inquiries' && token ? (
+                  <InquiryInboxPanel
+                    key={`site-inq-${siteDetail.site.id}`}
+                    token={token}
+                    sites={dashboard?.sites || []}
+                    fixedSiteId={siteDetail.site.id}
+                    onAuthExpired={handleLogout}
+                  />
+                ) : siteSectionTab === 'products' && token ? (
                   <SiteProductsPanel
+                    key={`site-prod-${siteDetail.site.id}`}
                     token={token}
                     siteId={siteDetail.site.id}
                     siteName={siteDetail.site.name}
@@ -660,7 +744,57 @@ export default function App() {
           </section>
         ) : dashboard ? (
           <>
-            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="flex items-center gap-2 border-b border-slate-200">
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab('overview')}
+                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  workspaceTab === 'overview'
+                    ? 'border-blue-600 text-blue-600'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                工作空间总览
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab('inquiries')}
+                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  workspaceTab === 'inquiries'
+                    ? 'border-blue-600 text-blue-600'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                我的询盘
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab('notifications')}
+                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  workspaceTab === 'notifications'
+                    ? 'border-blue-600 text-blue-600'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                通知与提醒
+              </button>
+            </div>
+
+            {workspaceTab === 'notifications' && token ? (
+              <NotificationCenterPanel
+                token={token}
+                onAuthExpired={handleLogout}
+                onOpenInquiry={() => setWorkspaceTab('inquiries')}
+              />
+            ) : workspaceTab === 'inquiries' && token ? (
+              <InquiryInboxPanel
+                token={token}
+                sites={dashboard.sites}
+                onAuthExpired={handleLogout}
+              />
+            ) : (
+              <>
+                <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="rounded-xl bg-white p-5 border border-slate-200">
                 <div className="text-xs font-medium text-slate-500">我的站点</div>
                 <div className="mt-2 text-2xl font-semibold text-slate-900">
@@ -863,6 +997,8 @@ export default function App() {
                 </div>
               )}
             </section>
+              </>
+            )}
           </>
         ) : null}
       </main>

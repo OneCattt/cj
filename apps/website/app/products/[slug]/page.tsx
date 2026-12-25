@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { parseThemeConfig } from '@cj/shared';
 import { ProductGallery } from '../../components/ProductGallery';
+import { ProductInquiryForm } from '../../components/ProductInquiryForm';
 import { PublicSiteShell } from '../../components/PublicSiteShell';
 import { fetchPublicProductDetail, resolveRequestHost } from '../../lib/public-site';
 
@@ -158,6 +159,13 @@ export default async function PublicProductDetailPage({ params }: ProductDetailP
                   {product.description || 'Contact us for complete technical specifications.'}
                 </div>
               </div>
+
+              <ProductInquiryForm
+                productSlug={product.slug}
+                productName={product.name}
+                productModelNo={product.modelNo}
+                primaryColor={theme.primaryColor}
+              />
             </div>
           </div>
         </div>

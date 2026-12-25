@@ -8,9 +8,11 @@ import com.cj.cms.dto.EnterpriseOnboardingResponse;
 import com.cj.cms.dto.SiteSummaryResponse;
 import com.cj.cms.dto.WorkspaceDashboardResponse;
 import com.cj.cms.entity.EnterpriseAccount;
+import com.cj.cms.entity.Site;
 import com.cj.cms.entity.Workspace;
 import com.cj.cms.entity.WorkspaceCreditLedger;
 import com.cj.cms.mapper.EnterpriseAccountMapper;
+import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.WorkspaceCreditLedgerMapper;
 import com.cj.cms.mapper.WorkspaceMapper;
 import com.cj.cms.security.AuthPrincipal;
@@ -44,7 +46,9 @@ public class EnterpriseOnboardingService {
     private final WorkspaceMapper workspaceMapper;
     private final EnterpriseAccountMapper enterpriseAccountMapper;
     private final WorkspaceCreditLedgerMapper creditLedgerMapper;
+    private final SiteMapper siteMapper;
     private final WorkspaceSiteService workspaceSiteService;
+    private final SystemAuditLogService auditLogService;
     private final PasswordEncoder passwordEncoder;
     private final CjProperties cjProperties;
     private final TransactionTemplate transactionTemplate;
@@ -53,7 +57,9 @@ public class EnterpriseOnboardingService {
             WorkspaceMapper workspaceMapper,
             EnterpriseAccountMapper enterpriseAccountMapper,
             WorkspaceCreditLedgerMapper creditLedgerMapper,
+            SiteMapper siteMapper,
             WorkspaceSiteService workspaceSiteService,
+            SystemAuditLogService auditLogService,
             PasswordEncoder passwordEncoder,
             CjProperties cjProperties,
             TransactionTemplate transactionTemplate
@@ -61,7 +67,9 @@ public class EnterpriseOnboardingService {
         this.workspaceMapper = workspaceMapper;
         this.enterpriseAccountMapper = enterpriseAccountMapper;
         this.creditLedgerMapper = creditLedgerMapper;
+        this.siteMapper = siteMapper;
         this.workspaceSiteService = workspaceSiteService;
+        this.auditLogService = auditLogService;
         this.passwordEncoder = passwordEncoder;
         this.cjProperties = cjProperties;
         this.transactionTemplate = transactionTemplate;
@@ -90,7 +98,7 @@ public class EnterpriseOnboardingService {
         // 2. 在事务内原子写入工作空间、账号与初始积分流水
         try {
             return transactionTemplate.execute(status -> doCreateEnterprise(
-                    enterpriseName, username, displayName, request.getPassword(), requestKey, operator.userId()
+                    enterpriseName, username, displayName, request.getPassword(), requestKey, operator
             ));
         } catch (DataIntegrityViolationException ex) {
             // 并发重试撞唯一索引时，事务已回滚，重新查询并返回幂等结果或冲突提示
@@ -120,10 +128,16 @@ public class EnterpriseOnboardingService {
                 .toList();
         Map<Long, Workspace> workspaceMap = workspaceMapper.selectBatchIds(workspaceIds).stream()
                 .collect(Collectors.toMap(Workspace::getId, Function.identity()));
+        Map<Long, Long> siteCountMap = siteMapper.selectList(
+                        new LambdaQueryWrapper<Site>().in(Site::getWorkspaceId, workspaceIds)
+                ).stream()
+                .collect(Collectors.groupingBy(Site::getWorkspaceId, Collectors.counting()));
         return accounts.stream()
                 .map(account -> {
                     Workspace workspace = workspaceMap.get(account.getWorkspaceId());
-                    return workspace == null ? null : toOnboardingResponse(account, workspace, false);
+                    if (workspace == null) return null;
+                    int siteCount = siteCountMap.getOrDefault(workspace.getId(), 0L).intValue();
+                    return toOnboardingResponse(account, workspace, siteCount, false);
                 })
                 .filter(item -> item != null)
                 .toList();
@@ -166,6 +180,15 @@ public class EnterpriseOnboardingService {
         response.setAiCreditReserved(workspace.getAiCreditReserved());
         response.setSites(sites);
         response.setRecentCreditLedgers(ledgers.stream().map(this::toLedgerItem).toList());
+        if (principal.isImpersonating()) {
+            WorkspaceDashboardResponse.ImpersonationContext ctx = new WorkspaceDashboardResponse.ImpersonationContext();
+            ctx.setSessionId(String.valueOf(principal.impersonationSessionId()));
+            ctx.setAdminUsername(principal.username());
+            ctx.setAdminDisplayName(principal.displayName());
+            ctx.setReason(principal.impersonationReason());
+            ctx.setAllowPrivacyAccess(principal.canAccessPrivacyData());
+            response.setImpersonation(ctx);
+        }
         return response;
     }
 
@@ -179,7 +202,7 @@ public class EnterpriseOnboardingService {
             if (byKey != null) {
                 Workspace ws = workspaceMapper.selectById(byKey.getWorkspaceId());
                 if (ws != null) {
-                    return toOnboardingResponse(byKey, ws, false);
+                    return toOnboardingResponse(byKey, ws, countWorkspaceSites(ws.getId()), false);
                 }
             }
         }
@@ -194,7 +217,7 @@ public class EnterpriseOnboardingService {
                 boolean sameEnterprise = ws.getEnterpriseName().equals(enterpriseName);
                 boolean sameKey = requestKey != null && requestKey.equals(byUsername.getOnboardingRequestKey());
                 if (sameKey || (requestKey == null && sameEnterprise)) {
-                    return toOnboardingResponse(byUsername, ws, false);
+                    return toOnboardingResponse(byUsername, ws, countWorkspaceSites(ws.getId()), false);
                 }
             }
             throw BusinessException.conflict("该登录账号已存在，请更换账号");
@@ -208,8 +231,9 @@ public class EnterpriseOnboardingService {
             String displayName,
             String rawPassword,
             String requestKey,
-            Long operatorId
+            AuthPrincipal operator
     ) {
+        Long operatorId = operator.userId();
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         CjProperties.WorkspaceDefaults defaults = cjProperties.getWorkspaceDefaults();
         long initialCredits = defaults.getInitialAiCredits();
@@ -264,14 +288,35 @@ public class EnterpriseOnboardingService {
         ledger.setIsDeleted(0);
         creditLedgerMapper.insert(ledger);
 
+        auditLogService.record(
+                operator,
+                "ENTERPRISE_CREATE",
+                workspace.getId(),
+                null,
+                "ENTERPRISE_ACCOUNT",
+                String.valueOf(account.getId()),
+                "平台开户",
+                Map.of(
+                        "enterpriseName", enterpriseName,
+                        "username", username,
+                        "initialCredits", initialCredits
+                )
+        );
+
         log.info("平台开户成功: workspaceId={}, accountId={}, username={}, initialCredits={}",
                 workspace.getId(), account.getId(), username, initialCredits);
-        return toOnboardingResponse(account, workspace, true);
+        return toOnboardingResponse(account, workspace, 0, true);
+    }
+
+    private int countWorkspaceSites(Long workspaceId) {
+        Long count = siteMapper.selectCount(new LambdaQueryWrapper<Site>().eq(Site::getWorkspaceId, workspaceId));
+        return count == null ? 0 : count.intValue();
     }
 
     private EnterpriseOnboardingResponse toOnboardingResponse(
             EnterpriseAccount account,
             Workspace workspace,
+            int siteCount,
             boolean newlyCreated
     ) {
         EnterpriseOnboardingResponse resp = new EnterpriseOnboardingResponse();
@@ -282,6 +327,7 @@ public class EnterpriseOnboardingService {
         resp.setUsername(account.getUsername());
         resp.setDisplayName(account.getDisplayName());
         resp.setAccountStatus(account.getStatus());
+        resp.setSiteCount(siteCount);
         resp.setMaxSites(workspace.getMaxSites());
         resp.setMaxStorageBytes(workspace.getMaxStorageBytes());
         resp.setMaxDomainsPerSite(workspace.getMaxDomainsPerSite());

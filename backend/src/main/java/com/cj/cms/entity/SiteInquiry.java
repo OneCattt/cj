@@ -96,6 +96,24 @@ public class SiteInquiry {
     /** 处理状态，枚举值：NEW（未读）、READ（已读）、REPLIED（已跟进） */
     private String status;
 
+    /** 关联自定义联系表单 ID，默认产品询盘可空 */
+    private Long formId;
+
+    /** 表单标识快照（如 product_inquiry、contact） */
+    private String formKey;
+
+    /** 提交时表单名称快照 */
+    private String formNameSnapshot;
+
+    /** 提交时表单发布版本号快照 */
+    private Integer formVersionSnapshot;
+
+    /** 提交时固化的自定义字段值快照 JSON */
+    private String customFieldsSnapshotJson;
+
+    /** 星标标记，0：未星标，1：已星标 */
+    private Integer starred;
+
     /** 修改用户 ID，默认 0 */
     private Long updateUserId;
 
@@ -326,6 +344,54 @@ public class SiteInquiry {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public Long getFormId() {
+        return formId;
+    }
+
+    public void setFormId(Long formId) {
+        this.formId = formId;
+    }
+
+    public String getFormKey() {
+        return formKey;
+    }
+
+    public void setFormKey(String formKey) {
+        this.formKey = formKey;
+    }
+
+    public String getFormNameSnapshot() {
+        return formNameSnapshot;
+    }
+
+    public void setFormNameSnapshot(String formNameSnapshot) {
+        this.formNameSnapshot = formNameSnapshot;
+    }
+
+    public Integer getFormVersionSnapshot() {
+        return formVersionSnapshot;
+    }
+
+    public void setFormVersionSnapshot(Integer formVersionSnapshot) {
+        this.formVersionSnapshot = formVersionSnapshot;
+    }
+
+    public String getCustomFieldsSnapshotJson() {
+        return customFieldsSnapshotJson;
+    }
+
+    public void setCustomFieldsSnapshotJson(String customFieldsSnapshotJson) {
+        this.customFieldsSnapshotJson = customFieldsSnapshotJson;
+    }
+
+    public Integer getStarred() {
+        return starred;
+    }
+
+    public void setStarred(Integer starred) {
+        this.starred = starred;
     }
 
     public Long getUpdateUserId() {

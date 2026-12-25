@@ -42,6 +42,15 @@ public class SiteProductVersion {
     /** 发布时的产品描述快照，非空（可为空串） */
     private String descriptionSnapshot;
 
+    /** 发布时的产品分类名称快照，可为空串 */
+    private String categoryNameSnapshot;
+
+    /** 发布时的产品标签 JSON 快照 */
+    private String tagsSnapshotJson;
+
+    /** 发布时的产品规格 JSON 快照 */
+    private String specsSnapshotJson;
+
     /** 发布时的产品图片列表快照 JSON，非空 */
     private String imagesSnapshotJson;
 
@@ -134,6 +143,30 @@ public class SiteProductVersion {
 
     public void setDescriptionSnapshot(String descriptionSnapshot) {
         this.descriptionSnapshot = descriptionSnapshot;
+    }
+
+    public String getCategoryNameSnapshot() {
+        return categoryNameSnapshot;
+    }
+
+    public void setCategoryNameSnapshot(String categoryNameSnapshot) {
+        this.categoryNameSnapshot = categoryNameSnapshot;
+    }
+
+    public String getTagsSnapshotJson() {
+        return tagsSnapshotJson;
+    }
+
+    public void setTagsSnapshotJson(String tagsSnapshotJson) {
+        this.tagsSnapshotJson = tagsSnapshotJson;
+    }
+
+    public String getSpecsSnapshotJson() {
+        return specsSnapshotJson;
+    }
+
+    public void setSpecsSnapshotJson(String specsSnapshotJson) {
+        this.specsSnapshotJson = specsSnapshotJson;
     }
 
     public String getImagesSnapshotJson() {

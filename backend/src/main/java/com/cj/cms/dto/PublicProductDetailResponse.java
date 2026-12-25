@@ -47,6 +47,15 @@ public class PublicProductDetailResponse {
     /** 已发布产品描述（纯文本） */
     private String description;
 
+    /** 已发布产品分类名称，可为空串 */
+    private String categoryName;
+
+    /** 已发布产品标签列表 */
+    private List<String> tags;
+
+    /** 已发布产品规格参数列表 */
+    private List<ProductSpecItem> specs;
+
     /** 已发布产品图片列表 */
     private List<PublicProductImage> images;
 
@@ -158,6 +167,30 @@ public class PublicProductDetailResponse {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getCategoryName() {
+        return categoryName;
+    }
+
+    public void setCategoryName(String categoryName) {
+        this.categoryName = categoryName;
+    }
+
+    public List<String> getTags() {
+        return tags;
+    }
+
+    public void setTags(List<String> tags) {
+        this.tags = tags;
+    }
+
+    public List<ProductSpecItem> getSpecs() {
+        return specs;
+    }
+
+    public void setSpecs(List<ProductSpecItem> specs) {
+        this.specs = specs;
     }
 
     public List<PublicProductImage> getImages() {

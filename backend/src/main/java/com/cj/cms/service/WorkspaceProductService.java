@@ -2,14 +2,19 @@ package com.cj.cms.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cj.cms.common.BusinessException;
+import com.cj.cms.dto.CreateProductCategoryRequest;
+import com.cj.cms.dto.ProductCategoryResponse;
 import com.cj.cms.dto.ProductDetailResponse;
+import com.cj.cms.dto.ProductSpecItem;
 import com.cj.cms.dto.ProductSummaryResponse;
 import com.cj.cms.dto.SaveProductDraftRequest;
 import com.cj.cms.entity.MediaAsset;
 import com.cj.cms.entity.Site;
 import com.cj.cms.entity.SiteProduct;
+import com.cj.cms.entity.SiteProductCategory;
 import com.cj.cms.mapper.MediaAssetMapper;
 import com.cj.cms.mapper.SiteMapper;
+import com.cj.cms.mapper.SiteProductCategoryMapper;
 import com.cj.cms.mapper.SiteProductMapper;
 import com.cj.cms.security.AuthPrincipal;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -44,6 +49,7 @@ public class WorkspaceProductService {
 
     private final SiteMapper siteMapper;
     private final SiteProductMapper siteProductMapper;
+    private final SiteProductCategoryMapper categoryMapper;
     private final MediaAssetMapper mediaAssetMapper;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
@@ -52,6 +58,7 @@ public class WorkspaceProductService {
     public WorkspaceProductService(
             SiteMapper siteMapper,
             SiteProductMapper siteProductMapper,
+            SiteProductCategoryMapper categoryMapper,
             MediaAssetMapper mediaAssetMapper,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
@@ -59,6 +66,7 @@ public class WorkspaceProductService {
     ) {
         this.siteMapper = siteMapper;
         this.siteProductMapper = siteProductMapper;
+        this.categoryMapper = categoryMapper;
         this.mediaAssetMapper = mediaAssetMapper;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
@@ -69,6 +77,37 @@ public class WorkspaceProductService {
      * 查询指定站点下的产品草稿列表（仅当前工作空间可见）。
      */
     public List<ProductSummaryResponse> listProducts(Long siteId, AuthPrincipal principal) {
+        return listProducts(siteId, null, null, null, null, principal);
+    }
+
+    /**
+     * 按分类、标签、发布状态与关键词筛选指定站点下的产品草稿列表（与 Excel 导出共用筛选逻辑，Issues #14、#15）。
+     */
+    public List<ProductSummaryResponse> listProducts(
+            Long siteId,
+            String category,
+            String tag,
+            String publishStatus,
+            String keyword,
+            AuthPrincipal principal
+    ) {
+        return queryFilteredProductEntities(siteId, category, tag, publishStatus, keyword, principal)
+                .stream()
+                .map(this::toSummary)
+                .toList();
+    }
+
+    /**
+     * 查询符合筛选条件的全部站点产品实体（跨全量记录不分页，供列表与 Excel 导出一致复用）。
+     */
+    public List<SiteProduct> queryFilteredProductEntities(
+            Long siteId,
+            String category,
+            String tag,
+            String publishStatus,
+            String keyword,
+            AuthPrincipal principal
+    ) {
         Long workspaceId = requireWorkspaceId(principal);
         Site site = findOwnedSite(siteId, workspaceId);
         List<SiteProduct> products = siteProductMapper.selectList(
@@ -78,7 +117,172 @@ public class WorkspaceProductService {
                         .orderByDesc(SiteProduct::getUpdateTime)
                         .orderByDesc(SiteProduct::getId)
         );
-        return products.stream().map(this::toSummary).toList();
+        String catFilter = category == null ? "" : category.trim().toLowerCase(Locale.ROOT);
+        String tagFilter = tag == null ? "" : tag.trim().toLowerCase(Locale.ROOT);
+        String statusFilter = publishStatus == null ? "" : publishStatus.trim().toUpperCase(Locale.ROOT);
+        String kwFilter = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
+
+        return products.stream().filter(p -> {
+            if (!catFilter.isEmpty()) {
+                String pCat = p.getCategoryName() == null ? "" : p.getCategoryName().trim().toLowerCase(Locale.ROOT);
+                String pSlug = slugify(pCat);
+                if (!pCat.equals(catFilter) && !pSlug.equals(catFilter)) {
+                    return false;
+                }
+            }
+            if (!tagFilter.isEmpty()) {
+                List<String> pTags = readTagsJson(p.getTagsJson());
+                boolean matched = pTags.stream().anyMatch(t -> t.toLowerCase(Locale.ROOT).equals(tagFilter));
+                if (!matched) {
+                    return false;
+                }
+            }
+            if (!statusFilter.isEmpty() && !statusFilter.equalsIgnoreCase(p.getPublishStatus())) {
+                return false;
+            }
+            if (!kwFilter.isEmpty()) {
+                String haystack = ((p.getName() == null ? "" : p.getName()) + " "
+                        + (p.getModelNo() == null ? "" : p.getModelNo()) + " "
+                        + (p.getSlug() == null ? "" : p.getSlug()) + " "
+                        + (p.getCategoryName() == null ? "" : p.getCategoryName())).toLowerCase(Locale.ROOT);
+                if (!haystack.contains(kwFilter)) {
+                    return false;
+                }
+            }
+            return true;
+        }).toList();
+    }
+
+    /**
+     * 查询站点下已维护的产品分类（包含 0 个产品的空分类）及各分类下产品数（Issue #14）。
+     */
+    public List<ProductCategoryResponse> listCategories(Long siteId, AuthPrincipal principal) {
+        Long workspaceId = requireWorkspaceId(principal);
+        Site site = findOwnedSite(siteId, workspaceId);
+        List<SiteProductCategory> categories = categoryMapper.selectList(
+                new LambdaQueryWrapper<SiteProductCategory>()
+                        .eq(SiteProductCategory::getWorkspaceId, workspaceId)
+                        .eq(SiteProductCategory::getSiteId, site.getId())
+                        .orderByAsc(SiteProductCategory::getSortOrder)
+                        .orderByAsc(SiteProductCategory::getId)
+        );
+        List<SiteProduct> products = siteProductMapper.selectList(
+                new LambdaQueryWrapper<SiteProduct>()
+                        .eq(SiteProduct::getWorkspaceId, workspaceId)
+                        .eq(SiteProduct::getSiteId, site.getId())
+        );
+        Map<String, Long> countByLowerName = products.stream()
+                .filter(p -> p.getCategoryName() != null && !p.getCategoryName().isBlank())
+                .collect(Collectors.groupingBy(
+                        p -> p.getCategoryName().trim().toLowerCase(Locale.ROOT),
+                        Collectors.counting()
+                ));
+
+        return categories.stream().map(cat -> {
+            ProductCategoryResponse resp = new ProductCategoryResponse();
+            resp.setId(String.valueOf(cat.getId()));
+            resp.setName(cat.getName());
+            resp.setSlug(cat.getSlug());
+            resp.setSortOrder(cat.getSortOrder() == null ? 0 : cat.getSortOrder());
+            resp.setProductCount(countByLowerName.getOrDefault(cat.getName().trim().toLowerCase(Locale.ROOT), 0L));
+            return resp;
+        }).toList();
+    }
+
+    /**
+     * 新增站点产品分类（同站点内按 slug 幂等去重，支持创建空分类，Issue #14）。
+     */
+    public ProductCategoryResponse createCategory(
+            Long siteId,
+            CreateProductCategoryRequest request,
+            AuthPrincipal principal
+    ) {
+        Long workspaceId = requireWorkspaceId(principal);
+        String name = request.getName().trim();
+        int sortOrder = request.getSortOrder() == null ? 0 : request.getSortOrder();
+        return transactionTemplate.execute(status -> {
+            Site site = findOwnedSite(siteId, workspaceId);
+            SiteProductCategory cat = ensureCategoryExists(workspaceId, site.getId(), name, sortOrder, principal.userId());
+            auditLogService.recordIfImpersonating(
+                    principal,
+                    "PRODUCT_CATEGORY_CREATE",
+                    site.getId(),
+                    "SITE_PRODUCT_CATEGORY",
+                    String.valueOf(cat.getId()),
+                    Map.of("name", cat.getName(), "slug", cat.getSlug())
+            );
+            ProductCategoryResponse resp = new ProductCategoryResponse();
+            resp.setId(String.valueOf(cat.getId()));
+            resp.setName(cat.getName());
+            resp.setSlug(cat.getSlug());
+            resp.setSortOrder(cat.getSortOrder() == null ? 0 : cat.getSortOrder());
+            resp.setProductCount(0L);
+            return resp;
+        });
+    }
+
+    /**
+     * 逻辑删除站点产品分类（保留历史产品字段，不物理删除）。
+     */
+    public void deleteCategory(Long siteId, Long categoryId, AuthPrincipal principal) {
+        Long workspaceId = requireWorkspaceId(principal);
+        transactionTemplate.executeWithoutResult(status -> {
+            Site site = findOwnedSite(siteId, workspaceId);
+            SiteProductCategory cat = categoryMapper.selectOne(
+                    new LambdaQueryWrapper<SiteProductCategory>()
+                            .eq(SiteProductCategory::getId, categoryId)
+                            .eq(SiteProductCategory::getSiteId, site.getId())
+                            .eq(SiteProductCategory::getWorkspaceId, workspaceId)
+                            .last("LIMIT 1")
+            );
+            if (cat == null) {
+                throw BusinessException.notFound("分类不存在或无权访问");
+            }
+            cat.setUpdateUserId(principal.userId());
+            cat.setUpdateTime(LocalDateTime.now(ZoneOffset.UTC));
+            categoryMapper.updateById(cat);
+            categoryMapper.deleteById(cat.getId());
+        });
+    }
+
+    /**
+     * 确保指定分类在站点分类表中存在（同站点同 slug 幂等复用）。
+     */
+    public SiteProductCategory ensureCategoryExists(
+            Long workspaceId,
+            Long siteId,
+            String rawName,
+            int sortOrder,
+            Long operatorId
+    ) {
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.isEmpty()) {
+            return null;
+        }
+        String slug = slugify(name);
+        SiteProductCategory existing = categoryMapper.selectOne(
+                new LambdaQueryWrapper<SiteProductCategory>()
+                        .eq(SiteProductCategory::getSiteId, siteId)
+                        .eq(SiteProductCategory::getSlug, slug)
+                        .last("LIMIT 1")
+        );
+        if (existing != null) {
+            return existing;
+        }
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        SiteProductCategory cat = new SiteProductCategory();
+        cat.setWorkspaceId(workspaceId);
+        cat.setSiteId(siteId);
+        cat.setName(name);
+        cat.setSlug(slug);
+        cat.setSortOrder(sortOrder);
+        cat.setCreateUserId(operatorId);
+        cat.setUpdateUserId(operatorId);
+        cat.setCreateTime(now);
+        cat.setUpdateTime(now);
+        cat.setIsDeleted(0);
+        categoryMapper.insert(cat);
+        return cat;
     }
 
     /**
@@ -103,6 +307,9 @@ public class WorkspaceProductService {
         String name = request.getName().trim();
         String modelNo = request.getModelNo() == null ? "" : request.getModelNo().trim();
         String description = request.getDescription() == null ? "" : request.getDescription();
+        String categoryName = request.getCategoryName() == null ? "" : request.getCategoryName().trim();
+        List<String> normalizedTags = normalizeTags(request.getTags());
+        List<ProductSpecItem> normalizedSpecs = normalizeSpecs(request.getSpecs());
         String requestKey = normalizeRequestKey(request.getRequestKey());
 
         return transactionTemplate.execute(status -> {
@@ -132,6 +339,9 @@ public class WorkspaceProductService {
             product.setName(name);
             product.setModelNo(modelNo);
             product.setDescription(description);
+            product.setCategoryName(categoryName);
+            product.setTagsJson(writeJson(normalizedTags));
+            product.setSpecsJson(writeJson(normalizedSpecs));
             product.setImagesJson(writeImagesJson(images));
             product.setPublishStatus(STATUS_DRAFT);
             product.setPublishedVersionNo(0);
@@ -145,6 +355,9 @@ public class WorkspaceProductService {
             product.setUpdateTime(now);
             product.setIsDeleted(0);
             siteProductMapper.insert(product);
+            if (!categoryName.isEmpty()) {
+                ensureCategoryExists(workspaceId, site.getId(), categoryName, 0, principal.userId());
+            }
 
             log.info("创建产品草稿成功: workspaceId={}, siteId={}, productId={}, slug={}, images={}",
                     workspaceId, site.getId(), product.getId(), slug, images.size());
@@ -173,6 +386,9 @@ public class WorkspaceProductService {
         String name = request.getName().trim();
         String modelNo = request.getModelNo() == null ? "" : request.getModelNo().trim();
         String description = request.getDescription() == null ? "" : request.getDescription();
+        String categoryName = request.getCategoryName() == null ? null : request.getCategoryName().trim();
+        List<String> normalizedTags = request.getTags() == null ? null : normalizeTags(request.getTags());
+        List<ProductSpecItem> normalizedSpecs = request.getSpecs() == null ? null : normalizeSpecs(request.getSpecs());
 
         return transactionTemplate.execute(status -> {
             Site site = findOwnedSite(siteId, workspaceId);
@@ -192,6 +408,18 @@ public class WorkspaceProductService {
             product.setName(name);
             product.setModelNo(modelNo);
             product.setDescription(description);
+            if (categoryName != null) {
+                product.setCategoryName(categoryName);
+                if (!categoryName.isEmpty()) {
+                    ensureCategoryExists(workspaceId, site.getId(), categoryName, 0, principal.userId());
+                }
+            }
+            if (normalizedTags != null) {
+                product.setTagsJson(writeJson(normalizedTags));
+            }
+            if (normalizedSpecs != null) {
+                product.setSpecsJson(writeJson(normalizedSpecs));
+            }
             product.setImagesJson(writeImagesJson(images));
             product.setVersion(currentVersion + 1);
             product.setUpdateUserId(principal.userId());
@@ -309,11 +537,84 @@ public class WorkspaceProductService {
     }
 
     private String writeImagesJson(List<StoredImageSnapshot> images) {
+        return writeJson(images);
+    }
+
+    public String writeJson(Object obj) {
         try {
-            return objectMapper.writeValueAsString(images);
+            return objectMapper.writeValueAsString(obj);
         } catch (JsonProcessingException ex) {
-            throw new IllegalStateException("序列化产品图片失败", ex);
+            throw new IllegalStateException("序列化产品数据失败", ex);
         }
+    }
+
+    public List<String> readTagsJson(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(rawJson, new TypeReference<>() {});
+        } catch (JsonProcessingException ex) {
+            return List.of();
+        }
+    }
+
+    public List<ProductSpecItem> readSpecsJson(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(rawJson, new TypeReference<>() {});
+        } catch (JsonProcessingException ex) {
+            return List.of();
+        }
+    }
+
+    public List<String> normalizeTags(List<String> rawTags) {
+        if (rawTags == null || rawTags.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashSet<String> dedup = new LinkedHashSet<>();
+        for (String tag : rawTags) {
+            if (tag == null) continue;
+            String t = tag.trim();
+            if (!t.isEmpty()) {
+                dedup.add(t.length() > 64 ? t.substring(0, 64) : t);
+            }
+        }
+        return new ArrayList<>(dedup);
+    }
+
+    public List<ProductSpecItem> normalizeSpecs(List<ProductSpecItem> rawSpecs) {
+        if (rawSpecs == null || rawSpecs.isEmpty()) {
+            return List.of();
+        }
+        List<ProductSpecItem> result = new ArrayList<>();
+        for (ProductSpecItem item : rawSpecs) {
+            if (item == null) continue;
+            String k = item.getName() == null ? "" : item.getName().trim();
+            String v = item.getValue() == null ? "" : item.getValue().trim();
+            if (!k.isEmpty()) {
+                result.add(new ProductSpecItem(
+                        k.length() > 120 ? k.substring(0, 120) : k,
+                        v.length() > 500 ? v.substring(0, 500) : v
+                ));
+            }
+        }
+        return result;
+    }
+
+    public static String slugify(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "category";
+        }
+        String ascii = raw.trim().toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9\\u4e00-\\u9fa5]+", "-")
+                .replaceAll("(^-+|-+$)", "");
+        if (ascii.isEmpty()) {
+            return "cat-" + Integer.toHexString(raw.hashCode());
+        }
+        return ascii.length() > 80 ? ascii.substring(0, 80) : ascii;
     }
 
     private List<StoredImageSnapshot> readImagesJson(String rawJson) {
@@ -329,12 +630,17 @@ public class WorkspaceProductService {
 
     private ProductSummaryResponse toSummary(SiteProduct product) {
         List<StoredImageSnapshot> images = readImagesJson(product.getImagesJson());
+        List<String> tags = readTagsJson(product.getTagsJson());
+        List<ProductSpecItem> specs = readSpecsJson(product.getSpecsJson());
         ProductSummaryResponse summary = new ProductSummaryResponse();
         summary.setId(String.valueOf(product.getId()));
         summary.setSiteId(String.valueOf(product.getSiteId()));
         summary.setSlug(product.getSlug());
         summary.setName(product.getName());
         summary.setModelNo(product.getModelNo() == null ? "" : product.getModelNo());
+        summary.setCategoryName(product.getCategoryName() == null ? "" : product.getCategoryName());
+        summary.setTags(tags);
+        summary.setSpecCount(specs.size());
         summary.setImageCount(images.size());
         if (!images.isEmpty()) {
             String coverId = images.get(0).assetId();
@@ -370,6 +676,9 @@ public class WorkspaceProductService {
         detail.setName(product.getName());
         detail.setModelNo(product.getModelNo() == null ? "" : product.getModelNo());
         detail.setDescription(product.getDescription() == null ? "" : product.getDescription());
+        detail.setCategoryName(product.getCategoryName() == null ? "" : product.getCategoryName());
+        detail.setTags(readTagsJson(product.getTagsJson()));
+        detail.setSpecs(readSpecsJson(product.getSpecsJson()));
         detail.setImages(imageItems);
         detail.setPublishStatus(product.getPublishStatus());
         detail.setPublishedVersionNo(product.getPublishedVersionNo() == null ? 0 : product.getPublishedVersionNo());

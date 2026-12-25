@@ -41,6 +41,7 @@ public class SitePagePublishService {
     private final SitePageMapper sitePageMapper;
     private final SitePageVersionMapper sitePageVersionMapper;
     private final ProductPublishService productPublishService;
+    private final SiteFormService siteFormService;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -50,6 +51,7 @@ public class SitePagePublishService {
             SitePageMapper sitePageMapper,
             SitePageVersionMapper sitePageVersionMapper,
             ProductPublishService productPublishService,
+            SiteFormService siteFormService,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -58,6 +60,7 @@ public class SitePagePublishService {
         this.sitePageMapper = sitePageMapper;
         this.sitePageVersionMapper = sitePageVersionMapper;
         this.productPublishService = productPublishService;
+        this.siteFormService = siteFormService;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -233,6 +236,9 @@ public class SitePagePublishService {
         response.setLastPublishedTime(page.getLastPublishedTime());
         response.setNavPages(navItems);
         response.setFeaturedProducts(publishedProducts);
+        response.setContactForm(siteFormService.findPublishedPublicForm(
+                site.getId(), SiteFormService.DEFAULT_CONTACT_FORM_KEY
+        ));
         return response;
     }
 

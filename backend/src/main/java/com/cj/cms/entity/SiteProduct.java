@@ -36,6 +36,15 @@ public class SiteProduct {
     /** 产品描述（草稿态纯文本），非空 */
     private String description;
 
+    /** 产品分类名称（草稿态），可为空串 */
+    private String categoryName;
+
+    /** 产品标签列表 JSON 数组（草稿态），可为空 */
+    private String tagsJson;
+
+    /** 产品规格列表 JSON 数组（草稿态），可为空 */
+    private String specsJson;
+
     /** 产品草稿图片列表 JSON 数组，非空 */
     private String imagesJson;
 
@@ -127,6 +136,30 @@ public class SiteProduct {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getCategoryName() {
+        return categoryName;
+    }
+
+    public void setCategoryName(String categoryName) {
+        this.categoryName = categoryName;
+    }
+
+    public String getTagsJson() {
+        return tagsJson;
+    }
+
+    public void setTagsJson(String tagsJson) {
+        this.tagsJson = tagsJson;
+    }
+
+    public String getSpecsJson() {
+        return specsJson;
+    }
+
+    public void setSpecsJson(String specsJson) {
+        this.specsJson = specsJson;
     }
 
     public String getImagesJson() {

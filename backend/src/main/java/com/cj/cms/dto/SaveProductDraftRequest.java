@@ -1,5 +1,6 @@
 package com.cj.cms.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -23,6 +24,19 @@ public class SaveProductDraftRequest {
     /** 产品描述（纯文本），可选，长度不超过 20000 */
     @Size(max = 20000, message = "产品描述长度不能超过 20000 个字符")
     private String description;
+
+    /** 产品分类名称，可选，长度不超过 128 */
+    @Size(max = 128, message = "产品分类长度不能超过 128 个字符")
+    private String categoryName;
+
+    /** 产品标签列表，最多 20 个 */
+    @Size(max = 20, message = "单个产品最多配置 20 个标签")
+    private List<String> tags;
+
+    /** 产品规格参数列表，最多 50 项 */
+    @Valid
+    @Size(max = 50, message = "单个产品最多配置 50 项规格参数")
+    private List<ProductSpecItem> specs;
 
     /** 关联的工作空间图片素材 ID 列表（按展示顺序排列，最多 20 张），可为空列表 */
     @Size(max = 20, message = "单个产品最多关联 20 张图片")
@@ -57,6 +71,30 @@ public class SaveProductDraftRequest {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getCategoryName() {
+        return categoryName;
+    }
+
+    public void setCategoryName(String categoryName) {
+        this.categoryName = categoryName;
+    }
+
+    public List<String> getTags() {
+        return tags;
+    }
+
+    public void setTags(List<String> tags) {
+        this.tags = tags;
+    }
+
+    public List<ProductSpecItem> getSpecs() {
+        return specs;
+    }
+
+    public void setSpecs(List<ProductSpecItem> specs) {
+        this.specs = specs;
     }
 
     public List<Long> getImageAssetIds() {

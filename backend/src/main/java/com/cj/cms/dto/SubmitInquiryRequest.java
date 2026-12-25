@@ -4,6 +4,8 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.util.Map;
+
 /**
  * 访客公开站点提交询盘请求参数（Issue #6）。
  * 依赖 {@code submissionKey} 保证超时重试只入库一条，买家再次主动提交更换新键产生独立询盘。
@@ -18,6 +20,13 @@ public class SubmitInquiryRequest {
     /** 目标产品路径标识（产品详情页提交时必填；服务端校验已发布状态并固化快照），可选 */
     @Size(max = 128, message = "产品标识长度不能超过 128 个字符")
     private String productSlug;
+
+    /** 关联的已发布联系表单标识（联系页提交时传入，如 contact），可选 */
+    @Size(max = 64, message = "表单标识长度不能超过 64 个字符")
+    private String formKey;
+
+    /** 自定义联系表单字段提交值映射（key -> value），服务端按已发布表单定义强校验并固化快照，可选 */
+    private Map<String, String> customFields;
 
     /** 买家姓名，非空，长度 1~120 */
     @NotBlank(message = "Please enter your name")
@@ -89,6 +98,22 @@ public class SubmitInquiryRequest {
 
     public void setProductSlug(String productSlug) {
         this.productSlug = productSlug;
+    }
+
+    public String getFormKey() {
+        return formKey;
+    }
+
+    public void setFormKey(String formKey) {
+        this.formKey = formKey;
+    }
+
+    public Map<String, String> getCustomFields() {
+        return customFields;
+    }
+
+    public void setCustomFields(Map<String, String> customFields) {
+        this.customFields = customFields;
     }
 
     public String getBuyerName() {

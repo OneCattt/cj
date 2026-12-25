@@ -35,6 +35,15 @@ public class ProductDetailResponse {
     /** 产品描述（草稿态纯文本），非空字符串（可为空串） */
     private String description;
 
+    /** 产品分类名称（草稿态），可为空串 */
+    private String categoryName;
+
+    /** 产品标签列表（草稿态） */
+    private List<String> tags;
+
+    /** 产品规格参数列表（草稿态） */
+    private List<ProductSpecItem> specs;
+
     /** 产品草稿关联的有序图片列表 */
     private List<ProductImageItem> images;
 
@@ -129,6 +138,30 @@ public class ProductDetailResponse {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getCategoryName() {
+        return categoryName;
+    }
+
+    public void setCategoryName(String categoryName) {
+        this.categoryName = categoryName;
+    }
+
+    public List<String> getTags() {
+        return tags;
+    }
+
+    public void setTags(List<String> tags) {
+        this.tags = tags;
+    }
+
+    public List<ProductSpecItem> getSpecs() {
+        return specs;
+    }
+
+    public void setSpecs(List<ProductSpecItem> specs) {
+        this.specs = specs;
     }
 
     public List<ProductImageItem> getImages() {

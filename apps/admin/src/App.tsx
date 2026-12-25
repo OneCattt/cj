@@ -52,6 +52,14 @@ const ACTION_LABELS: Record<string, string> = {
   PLATFORM_BRAND_UPDATE: '更新平台品牌',
   SITE_BRAND_DRAFT_UPDATE: '代运营编辑站点品牌',
   SITE_BRAND_PUBLISH: '代运营发布站点品牌',
+  PRODUCT_CATEGORY_CREATE: '代运营新增产品分类',
+  PRODUCT_EXCEL_IMPORT: '代运营导入产品 Excel',
+  SITE_FORM_CREATE: '代运营新建联系表单',
+  SITE_FORM_UPDATE: '代运营编辑联系表单',
+  SITE_FORM_PUBLISH: '代运营发布联系表单',
+  INQUIRY_STAR: '代运营星标询盘',
+  INQUIRY_UNSTAR: '代运营取消询盘星标',
+  INQUIRY_EXPORT: '代运营导出询盘 Excel',
 };
 
 function generateRequestKey(): string {

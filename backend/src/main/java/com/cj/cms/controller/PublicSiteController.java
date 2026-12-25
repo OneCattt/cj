@@ -2,6 +2,7 @@ package com.cj.cms.controller;
 
 import com.cj.cms.common.ApiResponse;
 import com.cj.cms.dto.PlatformBrandResponse;
+import com.cj.cms.dto.PublicContactFormResponse;
 import com.cj.cms.dto.PublicProductDetailResponse;
 import com.cj.cms.dto.PublicProductListResponse;
 import com.cj.cms.dto.PublicSitePageResponse;
@@ -9,6 +10,7 @@ import com.cj.cms.dto.SubmitInquiryRequest;
 import com.cj.cms.dto.SubmitInquiryResponse;
 import com.cj.cms.service.BrandSettingsService;
 import com.cj.cms.service.ProductPublishService;
+import com.cj.cms.service.SiteFormService;
 import com.cj.cms.service.SiteInquiryService;
 import com.cj.cms.service.SitePagePublishService;
 import com.cj.cms.service.WorkspaceMediaService;
@@ -38,17 +40,20 @@ public class PublicSiteController {
     private final ProductPublishService productPublishService;
     private final SiteInquiryService siteInquiryService;
     private final BrandSettingsService brandSettingsService;
+    private final SiteFormService siteFormService;
 
     public PublicSiteController(
             SitePagePublishService sitePagePublishService,
             ProductPublishService productPublishService,
             SiteInquiryService siteInquiryService,
-            BrandSettingsService brandSettingsService
+            BrandSettingsService brandSettingsService,
+            SiteFormService siteFormService
     ) {
         this.sitePagePublishService = sitePagePublishService;
         this.productPublishService = productPublishService;
         this.siteInquiryService = siteInquiryService;
         this.brandSettingsService = brandSettingsService;
+        this.siteFormService = siteFormService;
     }
 
     /**
@@ -81,15 +86,22 @@ public class PublicSiteController {
     }
 
     /**
-     * 按访问域名查询已发布产品列表（仅返回已发布快照，与详情同版本一致，不暴露未发布产品，Q11、Q49）。
+     * 按访问域名与分类/标签/分页参数查询已发布产品列表（仅返回已发布快照，不暴露未发布产品，Issues #5、#14）。
      */
     @GetMapping("/products")
     public ResponseEntity<ApiResponse<PublicProductListResponse>> resolveProducts(
             @RequestParam(name = "host", required = false) String host,
+            @RequestParam(name = "category", required = false) String category,
+            @RequestParam(name = "tag", required = false) String tag,
+            @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "page", defaultValue = "1") int page,
+            @RequestParam(name = "pageSize", defaultValue = "12") int pageSize,
             HttpServletRequest request
     ) {
         String effectiveHost = resolveEffectiveHost(host, request);
-        PublicProductListResponse products = productPublishService.resolvePublicProducts(effectiveHost);
+        PublicProductListResponse products = productPublishService.resolvePublicProducts(
+                effectiveHost, category, tag, keyword, page, pageSize
+        );
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
@@ -131,6 +143,23 @@ public class PublicSiteController {
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
                 .body(loaded.bytes());
+    }
+
+    /**
+     * 按访问域名与表单标识查询已发布的自定义联系表单结构（Issue #16）。
+     */
+    @GetMapping("/forms")
+    public ResponseEntity<ApiResponse<PublicContactFormResponse>> resolveContactForm(
+            @RequestParam(name = "host", required = false) String host,
+            @RequestParam(name = "formKey", required = false, defaultValue = "contact") String formKey,
+            HttpServletRequest request
+    ) {
+        String effectiveHost = resolveEffectiveHost(host, request);
+        PublicContactFormResponse form = siteFormService.resolvePublicForm(effectiveHost, formKey);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                .body(ApiResponse.ok(form));
     }
 
     /**

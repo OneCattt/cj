@@ -1,6 +1,7 @@
 package com.cj.cms.dto;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 客户工作台询盘收件记录视图对象，用于核对原产品快照、来源标记及买家留言（Q48）。
@@ -78,6 +79,24 @@ public class WorkspaceInquiryItemResponse {
 
     /** 处理状态，枚举值：NEW（未读）、READ（已读）、REPLIED（已跟进） */
     private String status;
+
+    /** 是否已星标（Issue #17） */
+    private boolean starred;
+
+    /** 关联自定义表单 ID，默认产品询盘为空 */
+    private String formId;
+
+    /** 提交时表单标识快照（如 product_inquiry、contact） */
+    private String formKey;
+
+    /** 提交时表单名称快照 */
+    private String formName;
+
+    /** 提交时表单发布版本号快照 */
+    private int formVersionNo;
+
+    /** 提交时固化的自定义字段快照列表（后续修改表单后仍按原字段标签和值展示，Issue #16） */
+    private List<InquiryCustomFieldSnapshot> customFields;
 
     /** 提交时间（UTC） */
     private LocalDateTime createTime;
@@ -272,6 +291,54 @@ public class WorkspaceInquiryItemResponse {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public boolean isStarred() {
+        return starred;
+    }
+
+    public void setStarred(boolean starred) {
+        this.starred = starred;
+    }
+
+    public String getFormId() {
+        return formId;
+    }
+
+    public void setFormId(String formId) {
+        this.formId = formId;
+    }
+
+    public String getFormKey() {
+        return formKey;
+    }
+
+    public void setFormKey(String formKey) {
+        this.formKey = formKey;
+    }
+
+    public String getFormName() {
+        return formName;
+    }
+
+    public void setFormName(String formName) {
+        this.formName = formName;
+    }
+
+    public int getFormVersionNo() {
+        return formVersionNo;
+    }
+
+    public void setFormVersionNo(int formVersionNo) {
+        this.formVersionNo = formVersionNo;
+    }
+
+    public List<InquiryCustomFieldSnapshot> getCustomFields() {
+        return customFields;
+    }
+
+    public void setCustomFields(List<InquiryCustomFieldSnapshot> customFields) {
+        this.customFields = customFields;
     }
 
     public LocalDateTime getCreateTime() {

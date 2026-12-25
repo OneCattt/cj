@@ -1,6 +1,7 @@
 package com.cj.cms.dto;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 站点产品列表摘要视图对象。
@@ -21,6 +22,15 @@ public class ProductSummaryResponse {
 
     /** 产品型号（草稿态），可为空字符串 */
     private String modelNo;
+
+    /** 产品分类名称（草稿态），可为空字符串 */
+    private String categoryName;
+
+    /** 产品标签列表（草稿态） */
+    private List<String> tags;
+
+    /** 产品规格项数量（草稿态） */
+    private int specCount;
 
     /** 首张图片素材 ID（字符串格式），无图时为空 */
     private String coverImageAssetId;
@@ -81,6 +91,30 @@ public class ProductSummaryResponse {
 
     public void setModelNo(String modelNo) {
         this.modelNo = modelNo;
+    }
+
+    public String getCategoryName() {
+        return categoryName;
+    }
+
+    public void setCategoryName(String categoryName) {
+        this.categoryName = categoryName;
+    }
+
+    public List<String> getTags() {
+        return tags;
+    }
+
+    public void setTags(List<String> tags) {
+        this.tags = tags;
+    }
+
+    public int getSpecCount() {
+        return specCount;
+    }
+
+    public void setSpecCount(int specCount) {
+        this.specCount = specCount;
     }
 
     public String getCoverImageAssetId() {

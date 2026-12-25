@@ -96,6 +96,22 @@ export default async function PublicProductDetailPage({ params }: ProductDetailP
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  {product.categoryName && (
+                    <a
+                      href={`/products?category=${encodeURIComponent(product.categoryName)}`}
+                      style={{
+                        borderRadius: '6px',
+                        backgroundColor: '#eff6ff',
+                        padding: '4px 10px',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        color: theme.primaryColor,
+                        textDecoration: 'none',
+                      }}
+                    >
+                      {product.categoryName}
+                    </a>
+                  )}
                   {product.modelNo && (
                     <span
                       style={{
@@ -134,7 +150,71 @@ export default async function PublicProductDetailPage({ params }: ProductDetailP
                 >
                   {product.name}
                 </h1>
+
+                {product.tags && product.tags.length > 0 && (
+                  <div style={{ marginTop: '10px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    {product.tags.map((tag) => (
+                      <a
+                        key={tag}
+                        href={`/products?tag=${encodeURIComponent(tag)}`}
+                        style={{
+                          borderRadius: '6px',
+                          backgroundColor: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          padding: '2px 8px',
+                          fontSize: '0.75rem',
+                          color: '#475569',
+                          textDecoration: 'none',
+                        }}
+                      >
+                        #{tag}
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
+
+              {product.specs && product.specs.length > 0 && (
+                <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
+                  <div
+                    style={{
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.06em',
+                      color: '#64748b',
+                      marginBottom: '10px',
+                    }}
+                  >
+                    Specifications
+                  </div>
+                  <table
+                    data-product-specs={product.slug}
+                    style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.88rem' }}
+                  >
+                    <tbody>
+                      {product.specs.map((spec, idx) => (
+                        <tr key={`${spec.name}-${idx}`} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <th
+                            style={{
+                              textAlign: 'left',
+                              padding: '8px 12px 8px 0',
+                              color: '#64748b',
+                              fontWeight: 500,
+                              width: '38%',
+                            }}
+                          >
+                            {spec.name}
+                          </th>
+                          <td style={{ padding: '8px 0', color: '#0f172a', fontWeight: 500 }}>
+                            {spec.value}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
 
               <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
                 <div

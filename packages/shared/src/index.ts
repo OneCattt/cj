@@ -147,6 +147,78 @@ export interface PublicNavItem {
   path: string;
 }
 
+export interface ProductSpecItem {
+  name: string;
+  value: string;
+}
+
+export interface ProductCategoryResponse {
+  id?: string | null;
+  name: string;
+  slug: string;
+  sortOrder: number;
+  productCount: number;
+}
+
+export interface ProductExcelRowError {
+  rowNumber: number;
+  identifier: string;
+  message: string;
+}
+
+export interface ProductExcelImportResponse {
+  totalRows: number;
+  successCount: number;
+  createdCount: number;
+  updatedCount: number;
+  failedCount: number;
+  detectedColumns: string[];
+  errors: ProductExcelRowError[];
+}
+
+export interface FormFieldDefinition {
+  key: string;
+  label: string;
+  type: 'TEXT' | 'TEXTAREA' | 'EMAIL' | 'PHONE' | 'NUMBER' | 'SELECT';
+  required: boolean;
+  placeholder?: string;
+  options?: string[];
+}
+
+export interface SiteContactFormResponse {
+  id: string;
+  siteId: string;
+  formKey: string;
+  name: string;
+  draftFields: FormFieldDefinition[];
+  publishedFields: FormFieldDefinition[];
+  publishStatus: 'DRAFT' | 'PUBLISHED';
+  publishedVersionNo: number;
+  lastPublishedTime: string | null;
+  updateTime: string;
+}
+
+export interface SaveSiteFormRequest {
+  formKey?: string;
+  name: string;
+  fields: FormFieldDefinition[];
+}
+
+export interface PublicContactFormResponse {
+  formId: string;
+  formKey: string;
+  name: string;
+  publishedVersionNo: number;
+  fields: FormFieldDefinition[];
+}
+
+export interface InquiryCustomFieldSnapshot {
+  key: string;
+  label: string;
+  type: string;
+  value: string;
+}
+
 export interface PublicSitePageResponse {
   siteId: string;
   siteName: string;
@@ -163,6 +235,7 @@ export interface PublicSitePageResponse {
   lastPublishedTime: string | null;
   navPages: PublicNavItem[];
   featuredProducts?: PublicProductSummaryItem[];
+  contactForm?: PublicContactFormResponse | null;
 }
 
 export interface PublishProductResponse {
@@ -180,6 +253,8 @@ export interface PublicProductSummaryItem {
   slug: string;
   name: string;
   modelNo: string;
+  categoryName?: string;
+  tags?: string[];
   summary: string;
   coverImageUrl: string | null;
   imageCount: number;
@@ -196,6 +271,13 @@ export interface PublicProductListResponse {
   themeConfigJson: string;
   siteBrandJson?: string | null;
   navPages: PublicNavItem[];
+  page?: number;
+  pageSize?: number;
+  total?: number;
+  activeCategory?: string;
+  activeTag?: string;
+  categories?: ProductCategoryResponse[];
+  availableTags?: string[];
   products: PublicProductSummaryItem[];
 }
 
@@ -219,6 +301,9 @@ export interface PublicProductDetailResponse {
   name: string;
   modelNo: string;
   description: string;
+  categoryName?: string;
+  tags?: string[];
+  specs?: ProductSpecItem[];
   images: PublicProductImageItem[];
   publishedVersionNo: number;
   lastPublishedTime: string | null;
@@ -227,6 +312,8 @@ export interface PublicProductDetailResponse {
 export interface SubmitInquiryRequest {
   submissionKey: string;
   productSlug?: string;
+  formKey?: string;
+  customFields?: Record<string, string>;
   buyerName: string;
   buyerEmail: string;
   buyerPhone?: string;
@@ -273,13 +360,27 @@ export interface WorkspaceInquiryItem {
   clientIp: string;
   userAgent: string;
   status: 'NEW' | 'READ' | 'REPLIED';
+  starred?: boolean;
+  formId?: string | null;
+  formKey?: string;
+  formName?: string;
+  formVersionNo?: number;
+  customFields?: InquiryCustomFieldSnapshot[];
   createTime: string;
+}
+
+export interface InquiryFormFilterOption {
+  formKey: string;
+  formName: string;
 }
 
 export interface WorkspaceInquiryPageResponse {
   page: number;
   pageSize: number;
   total: number;
+  unreadCount?: number;
+  starredCount?: number;
+  availableForms?: InquiryFormFilterOption[];
   items: WorkspaceInquiryItem[];
 }
 
@@ -320,6 +421,9 @@ export interface ProductSummaryResponse {
   slug: string;
   name: string;
   modelNo: string;
+  categoryName?: string;
+  tags?: string[];
+  specCount?: number;
   coverImageAssetId: string | null;
   coverImageContentPath: string | null;
   imageCount: number;
@@ -339,6 +443,9 @@ export interface ProductDetailResponse {
   name: string;
   modelNo: string;
   description: string;
+  categoryName?: string;
+  tags?: string[];
+  specs?: ProductSpecItem[];
   images: ProductImageItem[];
   publishStatus: 'DRAFT' | 'PUBLISHED';
   publishedVersionNo: number;
@@ -353,6 +460,9 @@ export interface SaveProductDraftRequest {
   name: string;
   modelNo?: string;
   description?: string;
+  categoryName?: string;
+  tags?: string[];
+  specs?: ProductSpecItem[];
   imageAssetIds?: string[];
   requestKey?: string;
   expectedVersion?: number;

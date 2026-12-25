@@ -2,17 +2,22 @@ package com.cj.cms.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cj.cms.common.BusinessException;
+import com.cj.cms.dto.InquiryCustomFieldSnapshot;
 import com.cj.cms.dto.SubmitInquiryRequest;
 import com.cj.cms.dto.SubmitInquiryResponse;
 import com.cj.cms.dto.WorkspaceInquiryItemResponse;
 import com.cj.cms.dto.WorkspaceInquiryPageResponse;
 import com.cj.cms.entity.Site;
+import com.cj.cms.entity.SiteContactForm;
 import com.cj.cms.entity.SiteInquiry;
 import com.cj.cms.entity.SiteProduct;
+import com.cj.cms.mapper.SiteContactFormMapper;
 import com.cj.cms.mapper.SiteInquiryMapper;
 import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.SiteProductMapper;
 import com.cj.cms.security.AuthPrincipal;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -23,6 +28,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -40,10 +47,14 @@ public class SiteInquiryService {
     private static final String STATUS_PUBLISHED = "PUBLISHED";
     private static final String INQUIRY_STATUS_NEW = "NEW";
     private static final String INQUIRY_STATUS_READ = "READ";
+    private static final String DEFAULT_PRODUCT_FORM_KEY = "product_inquiry";
+    private static final String DEFAULT_PRODUCT_FORM_NAME = "产品询盘表单";
 
     private final SiteMapper siteMapper;
     private final SiteProductMapper siteProductMapper;
     private final SiteInquiryMapper siteInquiryMapper;
+    private final SiteContactFormMapper siteContactFormMapper;
+    private final SiteFormService siteFormService;
     private final WorkspaceNotificationService workspaceNotificationService;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
@@ -53,6 +64,8 @@ public class SiteInquiryService {
             SiteMapper siteMapper,
             SiteProductMapper siteProductMapper,
             SiteInquiryMapper siteInquiryMapper,
+            SiteContactFormMapper siteContactFormMapper,
+            SiteFormService siteFormService,
             WorkspaceNotificationService workspaceNotificationService,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
@@ -61,6 +74,8 @@ public class SiteInquiryService {
         this.siteMapper = siteMapper;
         this.siteProductMapper = siteProductMapper;
         this.siteInquiryMapper = siteInquiryMapper;
+        this.siteContactFormMapper = siteContactFormMapper;
+        this.siteFormService = siteFormService;
         this.workspaceNotificationService = workspaceNotificationService;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
@@ -103,6 +118,16 @@ public class SiteInquiryService {
 
         ProductSnapshot productSnapshot = resolvePublishedProductSnapshot(site.getId(), request.getProductSlug());
 
+        String requestedFormKey = request.getFormKey() == null ? "" : request.getFormKey().trim();
+        SiteFormService.ValidatedFormSubmission validatedForm = null;
+        if (!requestedFormKey.isEmpty() && !DEFAULT_PRODUCT_FORM_KEY.equals(requestedFormKey)) {
+            // 按已发布自定义联系表单强校验并冻结字段快照，任意非法值直接拒绝且不产生询盘（Issue #16）
+            validatedForm = siteFormService.validateAndSnapshotSubmission(
+                    site.getId(), requestedFormKey, request.getCustomFields()
+            );
+        }
+
+        final SiteFormService.ValidatedFormSubmission finalValidatedForm = validatedForm;
         try {
             boolean[] insertedFlag = { false };
             SiteInquiry created = transactionTemplate.execute(status -> {
@@ -132,6 +157,21 @@ public class SiteInquiryService {
                     entity.setProductModelSnapshot("");
                     entity.setProductVersionSnapshot(0);
                 }
+
+                if (finalValidatedForm != null) {
+                    entity.setFormId(finalValidatedForm.formId());
+                    entity.setFormKey(finalValidatedForm.formKey());
+                    entity.setFormNameSnapshot(finalValidatedForm.formName());
+                    entity.setFormVersionSnapshot(finalValidatedForm.formVersionNo());
+                    entity.setCustomFieldsSnapshotJson(writeCustomFieldsJson(finalValidatedForm.snapshots()));
+                } else {
+                    entity.setFormId(null);
+                    entity.setFormKey(DEFAULT_PRODUCT_FORM_KEY);
+                    entity.setFormNameSnapshot(DEFAULT_PRODUCT_FORM_NAME);
+                    entity.setFormVersionSnapshot(0);
+                    entity.setCustomFieldsSnapshotJson("[]");
+                }
+                entity.setStarred(0);
 
                 entity.setBuyerName(request.getBuyerName().trim());
                 entity.setBuyerEmail(request.getBuyerEmail().trim());
@@ -183,7 +223,7 @@ public class SiteInquiryService {
     }
 
     /**
-     * 客户工作台分页查询询盘收件箱，支持按站点和关键词筛选，总数严格覆盖当前工作空间完整范围（Q48）。
+     * 客户工作台分页查询跨站/单站询盘收件箱（兼容旧 5 参数签名）。
      */
     public WorkspaceInquiryPageResponse listWorkspaceInquiries(
             Long siteId,
@@ -192,31 +232,60 @@ public class SiteInquiryService {
             int pageSize,
             AuthPrincipal principal
     ) {
+        return listWorkspaceInquiries(siteId, null, null, null, keyword, page, pageSize, principal);
+    }
+
+    /**
+     * 客户工作台跨站询盘箱分页查询，支持按站点、表单、状态、星标和关键词筛选（Issues #6、#17）。
+     * {@code total}、{@code unreadCount}、{@code starredCount} 严格覆盖当前完整筛选范围（跨全部页）。
+     */
+    public WorkspaceInquiryPageResponse listWorkspaceInquiries(
+            Long siteId,
+            String formKey,
+            String status,
+            Boolean starred,
+            String keyword,
+            int page,
+            int pageSize,
+            AuthPrincipal principal
+    ) {
         Long workspaceId = requireWorkspaceId(principal);
         requirePrivacyAccess(principal);
+        verifyOwnedSiteIfPresent(siteId, workspaceId);
+
         int safePage = Math.max(1, page);
         int safeSize = Math.min(100, Math.max(1, pageSize));
-
-        if (siteId != null) {
-            Site owned = siteMapper.selectOne(
-                    new LambdaQueryWrapper<Site>()
-                            .eq(Site::getId, siteId)
-                            .eq(Site::getWorkspaceId, workspaceId)
-                            .last("LIMIT 1")
-            );
-            if (owned == null) {
-                throw BusinessException.notFound("站点不存在或无权访问");
-            }
-        }
-
         String trimmedKeyword = keyword == null ? "" : keyword.trim();
+        String trimmedFormKey = formKey == null ? "" : formKey.trim();
+        String trimmedStatus = status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
 
-        LambdaQueryWrapper<SiteInquiry> countWrapper = buildWorkspaceQuery(workspaceId, siteId, trimmedKeyword);
-        Long totalCount = siteInquiryMapper.selectCount(countWrapper);
+        Long totalCount = siteInquiryMapper.selectCount(
+                buildWorkspaceQuery(workspaceId, siteId, trimmedFormKey, trimmedStatus, starred, trimmedKeyword)
+        );
         long total = totalCount == null ? 0L : totalCount;
 
+        // 完整筛选范围内的未读数（不局限于当前页，与单站明细严格一致，Issue #17）
+        LambdaQueryWrapper<SiteInquiry> unreadWrapper = buildWorkspaceQuery(
+                workspaceId, siteId, trimmedFormKey, INQUIRY_STATUS_NEW, starred, trimmedKeyword
+        );
+        Long unreadRaw = (!trimmedStatus.isEmpty() && !INQUIRY_STATUS_NEW.equals(trimmedStatus))
+                ? 0L
+                : siteInquiryMapper.selectCount(unreadWrapper);
+        long unreadCount = unreadRaw == null ? 0L : unreadRaw;
+
+        // 完整筛选范围内的星标数
+        LambdaQueryWrapper<SiteInquiry> starredWrapper = buildWorkspaceQuery(
+                workspaceId, siteId, trimmedFormKey, trimmedStatus, Boolean.TRUE, trimmedKeyword
+        );
+        Long starredRaw = Boolean.FALSE.equals(starred)
+                ? 0L
+                : siteInquiryMapper.selectCount(starredWrapper);
+        long starredCount = starredRaw == null ? 0L : starredRaw;
+
         int offset = (safePage - 1) * safeSize;
-        LambdaQueryWrapper<SiteInquiry> listWrapper = buildWorkspaceQuery(workspaceId, siteId, trimmedKeyword)
+        LambdaQueryWrapper<SiteInquiry> listWrapper = buildWorkspaceQuery(
+                workspaceId, siteId, trimmedFormKey, trimmedStatus, starred, trimmedKeyword
+        )
                 .orderByDesc(SiteInquiry::getCreateTime)
                 .orderByDesc(SiteInquiry::getId)
                 .last("LIMIT " + safeSize + " OFFSET " + offset);
@@ -229,8 +298,64 @@ public class SiteInquiryService {
         resp.setPage(safePage);
         resp.setPageSize(safeSize);
         resp.setTotal(total);
+        resp.setUnreadCount(unreadCount);
+        resp.setStarredCount(starredCount);
+        resp.setAvailableForms(listAvailableFormOptions(workspaceId, siteId));
         resp.setItems(items);
         return resp;
+    }
+
+    /**
+     * 查询当前授权与筛选范围内的全部匹配询盘（不分页，供受权限约束的 Excel 导出使用，Issue #18）。
+     */
+    public List<WorkspaceInquiryItemResponse> listAllMatchingInquiriesForExport(
+            Long siteId,
+            String formKey,
+            String status,
+            Boolean starred,
+            String keyword,
+            AuthPrincipal principal
+    ) {
+        Long workspaceId = requireWorkspaceId(principal);
+        requirePrivacyAccess(principal);
+        verifyOwnedSiteIfPresent(siteId, workspaceId);
+
+        String trimmedKeyword = keyword == null ? "" : keyword.trim();
+        String trimmedFormKey = formKey == null ? "" : formKey.trim();
+        String trimmedStatus = status == null ? "" : status.trim().toUpperCase(Locale.ROOT);
+
+        return siteInquiryMapper.selectList(
+                        buildWorkspaceQuery(workspaceId, siteId, trimmedFormKey, trimmedStatus, starred, trimmedKeyword)
+                                .orderByDesc(SiteInquiry::getCreateTime)
+                                .orderByDesc(SiteInquiry::getId)
+                ).stream()
+                .map(this::toWorkspaceItem)
+                .toList();
+    }
+
+    /**
+     * 切换询盘星标状态（Issue #17）。
+     */
+    public WorkspaceInquiryItemResponse toggleStar(Long inquiryId, boolean starred, AuthPrincipal principal) {
+        Long workspaceId = requireWorkspaceId(principal);
+        requirePrivacyAccess(principal);
+        SiteInquiry inquiry = findOwnedInquiry(inquiryId, workspaceId);
+        int targetVal = starred ? 1 : 0;
+        if (inquiry.getStarred() == null || inquiry.getStarred() != targetVal) {
+            inquiry.setStarred(targetVal);
+            inquiry.setUpdateUserId(principal.userId());
+            inquiry.setUpdateTime(LocalDateTime.now(ZoneOffset.UTC));
+            siteInquiryMapper.updateById(inquiry);
+            auditLogService.recordIfImpersonating(
+                    principal,
+                    starred ? "INQUIRY_STAR" : "INQUIRY_UNSTAR",
+                    inquiry.getSiteId(),
+                    "SITE_INQUIRY",
+                    String.valueOf(inquiry.getId()),
+                    Map.of("starred", starred)
+            );
+        }
+        return toWorkspaceItem(inquiry);
     }
 
     /**
@@ -273,18 +398,82 @@ public class SiteInquiryService {
         }
     }
 
-    private LambdaQueryWrapper<SiteInquiry> buildWorkspaceQuery(Long workspaceId, Long siteId, String keyword) {
+    private void verifyOwnedSiteIfPresent(Long siteId, Long workspaceId) {
+        if (siteId == null) return;
+        Site owned = siteMapper.selectOne(
+                new LambdaQueryWrapper<Site>()
+                        .eq(Site::getId, siteId)
+                        .eq(Site::getWorkspaceId, workspaceId)
+                        .last("LIMIT 1")
+        );
+        if (owned == null) {
+            throw BusinessException.notFound("站点不存在或无权访问");
+        }
+    }
+
+    private List<WorkspaceInquiryPageResponse.FormFilterOption> listAvailableFormOptions(Long workspaceId, Long siteId) {
+        Map<String, String> options = new LinkedHashMap<>();
+        options.put(DEFAULT_PRODUCT_FORM_KEY, DEFAULT_PRODUCT_FORM_NAME);
+
+        LambdaQueryWrapper<SiteContactForm> formWrapper = new LambdaQueryWrapper<SiteContactForm>()
+                .eq(SiteContactForm::getWorkspaceId, workspaceId);
+        if (siteId != null) {
+            formWrapper.eq(SiteContactForm::getSiteId, siteId);
+        }
+        for (SiteContactForm f : siteContactFormMapper.selectList(formWrapper)) {
+            options.putIfAbsent(f.getFormKey(), f.getName());
+        }
+
+        LambdaQueryWrapper<SiteInquiry> inqWrapper = new LambdaQueryWrapper<SiteInquiry>()
+                .select(SiteInquiry::getFormKey, SiteInquiry::getFormNameSnapshot)
+                .eq(SiteInquiry::getWorkspaceId, workspaceId);
+        if (siteId != null) {
+            inqWrapper.eq(SiteInquiry::getSiteId, siteId);
+        }
+        for (SiteInquiry inq : siteInquiryMapper.selectList(inqWrapper)) {
+            if (inq.getFormKey() != null && !inq.getFormKey().isBlank()) {
+                options.putIfAbsent(
+                        inq.getFormKey(),
+                        (inq.getFormNameSnapshot() != null && !inq.getFormNameSnapshot().isBlank())
+                                ? inq.getFormNameSnapshot()
+                                : inq.getFormKey()
+                );
+            }
+        }
+        List<WorkspaceInquiryPageResponse.FormFilterOption> list = new ArrayList<>();
+        options.forEach((k, v) -> list.add(new WorkspaceInquiryPageResponse.FormFilterOption(k, v)));
+        return list;
+    }
+
+    private LambdaQueryWrapper<SiteInquiry> buildWorkspaceQuery(
+            Long workspaceId,
+            Long siteId,
+            String formKey,
+            String status,
+            Boolean starred,
+            String keyword
+    ) {
         LambdaQueryWrapper<SiteInquiry> wrapper = new LambdaQueryWrapper<SiteInquiry>()
                 .eq(SiteInquiry::getWorkspaceId, workspaceId);
         if (siteId != null) {
             wrapper.eq(SiteInquiry::getSiteId, siteId);
         }
-        if (!keyword.isEmpty()) {
+        if (formKey != null && !formKey.isEmpty()) {
+            wrapper.eq(SiteInquiry::getFormKey, formKey);
+        }
+        if (status != null && !status.isEmpty()) {
+            wrapper.eq(SiteInquiry::getStatus, status);
+        }
+        if (starred != null) {
+            wrapper.eq(SiteInquiry::getStarred, starred ? 1 : 0);
+        }
+        if (keyword != null && !keyword.isEmpty()) {
             wrapper.and(q -> q
                     .like(SiteInquiry::getBuyerName, keyword)
                     .or().like(SiteInquiry::getBuyerEmail, keyword)
                     .or().like(SiteInquiry::getProductNameSnapshot, keyword)
                     .or().like(SiteInquiry::getProductModelSnapshot, keyword)
+                    .or().like(SiteInquiry::getFormNameSnapshot, keyword)
                     .or().like(SiteInquiry::getMessage, keyword)
             );
         }
@@ -385,8 +574,35 @@ public class SiteInquiryService {
         dto.setClientIp(item.getClientIp());
         dto.setUserAgent(item.getUserAgent());
         dto.setStatus(item.getStatus());
+        dto.setStarred(item.getStarred() != null && item.getStarred() == 1);
+        dto.setFormId(item.getFormId() == null ? null : String.valueOf(item.getFormId()));
+        dto.setFormKey(item.getFormKey() == null || item.getFormKey().isBlank()
+                ? DEFAULT_PRODUCT_FORM_KEY : item.getFormKey());
+        dto.setFormName(item.getFormNameSnapshot() == null || item.getFormNameSnapshot().isBlank()
+                ? DEFAULT_PRODUCT_FORM_NAME : item.getFormNameSnapshot());
+        dto.setFormVersionNo(item.getFormVersionSnapshot() == null ? 0 : item.getFormVersionSnapshot());
+        dto.setCustomFields(readCustomFieldsJson(item.getCustomFieldsSnapshotJson()));
         dto.setCreateTime(item.getCreateTime());
         return dto;
+    }
+
+    private String writeCustomFieldsJson(List<InquiryCustomFieldSnapshot> snapshots) {
+        try {
+            return objectMapper.writeValueAsString(snapshots == null ? List.of() : snapshots);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("序列化自定义表单字段快照失败", ex);
+        }
+    }
+
+    private List<InquiryCustomFieldSnapshot> readCustomFieldsJson(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(rawJson, new TypeReference<>() {});
+        } catch (JsonProcessingException ex) {
+            return List.of();
+        }
     }
 
     private Long requireWorkspaceId(AuthPrincipal principal) {

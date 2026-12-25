@@ -3,6 +3,8 @@ package com.cj.cms.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cj.cms.common.BusinessException;
 import com.cj.cms.config.CjProperties;
+import com.cj.cms.dto.ProductCategoryResponse;
+import com.cj.cms.dto.ProductSpecItem;
 import com.cj.cms.dto.PublicProductDetailResponse;
 import com.cj.cms.dto.PublicProductListResponse;
 import com.cj.cms.dto.PublicSitePageResponse;
@@ -11,10 +13,12 @@ import com.cj.cms.entity.MediaAsset;
 import com.cj.cms.entity.Site;
 import com.cj.cms.entity.SitePage;
 import com.cj.cms.entity.SiteProduct;
+import com.cj.cms.entity.SiteProductCategory;
 import com.cj.cms.entity.SiteProductVersion;
 import com.cj.cms.mapper.MediaAssetMapper;
 import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.SitePageMapper;
+import com.cj.cms.mapper.SiteProductCategoryMapper;
 import com.cj.cms.mapper.SiteProductMapper;
 import com.cj.cms.mapper.SiteProductVersionMapper;
 import com.cj.cms.security.AuthPrincipal;
@@ -34,6 +38,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -54,6 +59,7 @@ public class ProductPublishService {
     private final SiteMapper siteMapper;
     private final SitePageMapper sitePageMapper;
     private final SiteProductMapper siteProductMapper;
+    private final SiteProductCategoryMapper categoryMapper;
     private final SiteProductVersionMapper siteProductVersionMapper;
     private final MediaAssetMapper mediaAssetMapper;
     private final SystemAuditLogService auditLogService;
@@ -65,6 +71,7 @@ public class ProductPublishService {
             SiteMapper siteMapper,
             SitePageMapper sitePageMapper,
             SiteProductMapper siteProductMapper,
+            SiteProductCategoryMapper categoryMapper,
             SiteProductVersionMapper siteProductVersionMapper,
             MediaAssetMapper mediaAssetMapper,
             SystemAuditLogService auditLogService,
@@ -75,6 +82,7 @@ public class ProductPublishService {
         this.siteMapper = siteMapper;
         this.sitePageMapper = sitePageMapper;
         this.siteProductMapper = siteProductMapper;
+        this.categoryMapper = categoryMapper;
         this.siteProductVersionMapper = siteProductVersionMapper;
         this.mediaAssetMapper = mediaAssetMapper;
         this.auditLogService = auditLogService;
@@ -103,15 +111,23 @@ public class ProductPublishService {
             }
             String modelNo = product.getModelNo() == null ? "" : product.getModelNo().trim();
             String description = product.getDescription() == null ? "" : product.getDescription();
+            String categoryName = product.getCategoryName() == null ? "" : product.getCategoryName().trim();
+            List<String> tags = readTagsJson(product.getTagsJson());
+            List<ProductSpecItem> specs = readSpecsJson(product.getSpecsJson());
 
             List<SnapshotImage> verifiedImages = verifyDraftImagesForPublish(product.getImagesJson(), workspaceId);
             String verifiedImagesJson = writeJson(verifiedImages);
+            String tagsJson = writeJson(tags);
+            String specsJson = writeJson(specs);
 
             PublishedProductSnapshot snapshot = new PublishedProductSnapshot(
                     product.getSlug(),
                     name,
                     modelNo,
                     description,
+                    categoryName,
+                    tags,
+                    specs,
                     verifiedImages
             );
             String snapshotJson = writeJson(snapshot);
@@ -128,6 +144,9 @@ public class ProductPublishService {
             versionRecord.setNameSnapshot(name);
             versionRecord.setModelNoSnapshot(modelNo);
             versionRecord.setDescriptionSnapshot(description);
+            versionRecord.setCategoryNameSnapshot(categoryName);
+            versionRecord.setTagsSnapshotJson(tagsJson);
+            versionRecord.setSpecsSnapshotJson(specsJson);
             versionRecord.setImagesSnapshotJson(verifiedImagesJson);
             versionRecord.setPublisherId(principal.userId());
             versionRecord.setCreateUserId(principal.userId());
@@ -178,22 +197,122 @@ public class ProductPublishService {
     }
 
     /**
-     * 按域名解析公开产品列表，严格从已发布快照读取，确保与详情版本一致且绝不暴露草稿产品（Q11、Q49）。
+     * 按域名解析公开产品列表（默认第 1 页），严格从已发布快照读取。
      */
     public PublicProductListResponse resolvePublicProducts(String rawHost) {
+        return resolvePublicProducts(rawHost, null, null, null, 1, 100);
+    }
+
+    /**
+     * 按域名、分类、标签、关键词与分页参数解析公开产品列表（Issue #14 · Q11、Q49）。
+     * 跨页筛选严格覆盖全部已发布快照，且包含已维护的空分类以展示可识别空状态。
+     */
+    public PublicProductListResponse resolvePublicProducts(
+            String rawHost,
+            String category,
+            String tag,
+            String keyword,
+            int page,
+            int pageSize
+    ) {
         String host = normalizeHost(rawHost);
         Site site = findActiveSiteByHost(host);
 
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(100, Math.max(1, pageSize));
+        String catFilter = category == null ? "" : category.trim();
+        String tagFilter = tag == null ? "" : tag.trim();
+        String kwFilter = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
+
         List<SiteProduct> publishedEntities = queryPublishedProducts(site.getId());
-        List<PublicProductListResponse.ProductItem> items = publishedEntities.stream()
+        List<PublicProductListResponse.ProductItem> allPublished = publishedEntities.stream()
                 .map(this::toPublicListItem)
                 .filter(item -> item != null)
                 .toList();
 
+        List<SiteProductCategory> managedCategories = categoryMapper.selectList(
+                new LambdaQueryWrapper<SiteProductCategory>()
+                        .eq(SiteProductCategory::getSiteId, site.getId())
+                        .orderByAsc(SiteProductCategory::getSortOrder)
+                        .orderByAsc(SiteProductCategory::getId)
+        );
+
         boolean productsPagePublished = isProductsPagePublished(site.getId());
-        if (items.isEmpty() && !productsPagePublished) {
+        if (allPublished.isEmpty() && managedCategories.isEmpty() && !productsPagePublished) {
             throw BusinessException.notFound("当前站点尚未发布任何产品");
         }
+
+        // 统计各分类已发布产品数量，并合并已维护分类（包含 0 个产品的空分类）与已发布产品中的分类
+        Map<String, Long> publishedCountByLowerCat = allPublished.stream()
+                .filter(item -> item.getCategoryName() != null && !item.getCategoryName().isBlank())
+                .collect(Collectors.groupingBy(
+                        item -> item.getCategoryName().trim().toLowerCase(Locale.ROOT),
+                        Collectors.counting()
+                ));
+
+        Map<String, ProductCategoryResponse> categoryMap = new LinkedHashMap<>();
+        for (SiteProductCategory mc : managedCategories) {
+            String lower = mc.getName().trim().toLowerCase(Locale.ROOT);
+            ProductCategoryResponse dto = new ProductCategoryResponse();
+            dto.setId(String.valueOf(mc.getId()));
+            dto.setName(mc.getName());
+            dto.setSlug(mc.getSlug());
+            dto.setSortOrder(mc.getSortOrder() == null ? 0 : mc.getSortOrder());
+            dto.setProductCount(publishedCountByLowerCat.getOrDefault(lower, 0L));
+            categoryMap.putIfAbsent(lower, dto);
+        }
+        for (PublicProductListResponse.ProductItem item : allPublished) {
+            if (item.getCategoryName() == null || item.getCategoryName().isBlank()) continue;
+            String trimmed = item.getCategoryName().trim();
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            categoryMap.computeIfAbsent(lower, k -> {
+                ProductCategoryResponse dto = new ProductCategoryResponse();
+                dto.setName(trimmed);
+                dto.setSlug(WorkspaceProductService.slugify(trimmed));
+                dto.setSortOrder(999);
+                dto.setProductCount(publishedCountByLowerCat.getOrDefault(lower, 0L));
+                return dto;
+            });
+        }
+
+        LinkedHashSet<String> availableTags = new LinkedHashSet<>();
+        for (PublicProductListResponse.ProductItem item : allPublished) {
+            if (item.getTags() != null) {
+                availableTags.addAll(item.getTags());
+            }
+        }
+
+        String catFilterLower = catFilter.toLowerCase(Locale.ROOT);
+        String tagFilterLower = tagFilter.toLowerCase(Locale.ROOT);
+        List<PublicProductListResponse.ProductItem> filtered = allPublished.stream().filter(item -> {
+            if (!catFilterLower.isEmpty()) {
+                String cName = item.getCategoryName() == null ? "" : item.getCategoryName().trim().toLowerCase(Locale.ROOT);
+                String cSlug = WorkspaceProductService.slugify(cName);
+                if (!cName.equals(catFilterLower) && !cSlug.equals(catFilterLower)) {
+                    return false;
+                }
+            }
+            if (!tagFilterLower.isEmpty()) {
+                boolean hasTag = item.getTags() != null && item.getTags().stream()
+                        .anyMatch(t -> t.toLowerCase(Locale.ROOT).equals(tagFilterLower));
+                if (!hasTag) {
+                    return false;
+                }
+            }
+            if (!kwFilter.isEmpty()) {
+                String text = ((item.getName() == null ? "" : item.getName()) + " "
+                        + (item.getModelNo() == null ? "" : item.getModelNo()) + " "
+                        + (item.getSummary() == null ? "" : item.getSummary())).toLowerCase(Locale.ROOT);
+                if (!text.contains(kwFilter)) {
+                    return false;
+                }
+            }
+            return true;
+        }).toList();
+
+        int fromIndex = Math.min((safePage - 1) * safeSize, filtered.size());
+        int toIndex = Math.min(fromIndex + safeSize, filtered.size());
+        List<PublicProductListResponse.ProductItem> pageItems = filtered.subList(fromIndex, toIndex);
 
         PublicProductListResponse resp = new PublicProductListResponse();
         resp.setSiteId(String.valueOf(site.getId()));
@@ -203,8 +322,15 @@ public class ProductPublishService {
         resp.setTimezone(site.getTimezone());
         resp.setThemeConfigJson(site.getThemeConfigJson());
         resp.setSiteBrandJson(site.getBrandPublishedJson());
-        resp.setNavPages(buildPublicNavPages(site.getId(), !items.isEmpty()));
-        resp.setProducts(items);
+        resp.setNavPages(buildPublicNavPages(site.getId(), !allPublished.isEmpty()));
+        resp.setPage(safePage);
+        resp.setPageSize(safeSize);
+        resp.setTotal(filtered.size());
+        resp.setActiveCategory(catFilter);
+        resp.setActiveTag(tagFilter);
+        resp.setCategories(new ArrayList<>(categoryMap.values()));
+        resp.setAvailableTags(new ArrayList<>(availableTags));
+        resp.setProducts(pageItems);
         return resp;
     }
 
@@ -259,6 +385,9 @@ public class ProductPublishService {
         resp.setName(snapshot.name());
         resp.setModelNo(snapshot.modelNo() == null ? "" : snapshot.modelNo());
         resp.setDescription(snapshot.description() == null ? "" : snapshot.description());
+        resp.setCategoryName(snapshot.categoryName() == null ? "" : snapshot.categoryName());
+        resp.setTags(snapshot.tags() == null ? List.of() : snapshot.tags());
+        resp.setSpecs(snapshot.specs() == null ? List.of() : snapshot.specs());
         resp.setImages(images);
         resp.setPublishedVersionNo(product.getPublishedVersionNo() == null ? 1 : product.getPublishedVersionNo());
         resp.setLastPublishedTime(product.getLastPublishedTime());
@@ -434,6 +563,8 @@ public class ProductPublishService {
         item.setSlug(snapshot.slug());
         item.setName(snapshot.name());
         item.setModelNo(snapshot.modelNo() == null ? "" : snapshot.modelNo());
+        item.setCategoryName(snapshot.categoryName() == null ? "" : snapshot.categoryName());
+        item.setTags(snapshot.tags() == null ? List.of() : snapshot.tags());
         item.setSummary(buildSummary(snapshot.description()));
         List<SnapshotImage> imgs = snapshot.images() == null ? List.of() : snapshot.images();
         item.setImageCount(imgs.size());
@@ -532,6 +663,28 @@ public class ProductPublishService {
         }
     }
 
+    private List<String> readTagsJson(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(rawJson, new TypeReference<>() {});
+        } catch (JsonProcessingException ex) {
+            return List.of();
+        }
+    }
+
+    private List<ProductSpecItem> readSpecsJson(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(rawJson, new TypeReference<>() {});
+        } catch (JsonProcessingException ex) {
+            return List.of();
+        }
+    }
+
     private record SnapshotImage(
             String assetId,
             String originalName,
@@ -545,6 +698,9 @@ public class ProductPublishService {
             String name,
             String modelNo,
             String description,
+            String categoryName,
+            List<String> tags,
+            List<ProductSpecItem> specs,
             List<SnapshotImage> images
     ) {
     }

@@ -8,8 +8,11 @@ import {
   formatUtcTime,
   MediaAssetResponse,
   parseThemeConfig,
+  ProductCategoryResponse,
   ProductDetailResponse,
+  ProductExcelImportResponse,
   ProductImageItem,
+  ProductSpecItem,
   ProductSummaryResponse,
   PublishProductResponse,
   SaveProductDraftRequest,
@@ -50,6 +53,14 @@ export function SiteProductsPanel({
   onStorageChanged,
 }: SiteProductsPanelProps) {
   const [products, setProducts] = useState<ProductSummaryResponse[]>([]);
+  const [categories, setCategories] = useState<ProductCategoryResponse[]>([]);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [filterCategory, setFilterCategory] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
+  const [filterKeyword, setFilterKeyword] = useState('');
+  const [excelBusy, setExcelBusy] = useState(false);
+  const [importReport, setImportReport] = useState<ProductExcelImportResponse | null>(null);
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
 
@@ -62,6 +73,9 @@ export function SiteProductsPanel({
   // 当前产品表单状态
   const [name, setName] = useState('');
   const [modelNo, setModelNo] = useState('');
+  const [categoryName, setCategoryName] = useState('');
+  const [tagsInput, setTagsInput] = useState('');
+  const [specs, setSpecs] = useState<ProductSpecItem[]>([]);
   const [description, setDescription] = useState('');
   const [images, setImages] = useState<ProductImageItem[]>([]);
   const [draftVersion, setDraftVersion] = useState<number | null>(null);
@@ -101,6 +115,9 @@ export function SiteProductsPanel({
     abortInFlightUploads();
     setName('');
     setModelNo('');
+    setCategoryName('');
+    setTagsInput('');
+    setSpecs([]);
     setDescription('');
     setImages([]);
     setDraftVersion(null);
@@ -119,6 +136,9 @@ export function SiteProductsPanel({
   const applyProductDetail = useCallback((detail: ProductDetailResponse) => {
     setName(detail.name);
     setModelNo(detail.modelNo);
+    setCategoryName(detail.categoryName || '');
+    setTagsInput((detail.tags || []).join(', '));
+    setSpecs((detail.specs || []).map((s) => ({ name: s.name, value: s.value })));
     setDescription(detail.description);
     setImages(detail.images);
     setDraftVersion(detail.version);
@@ -132,16 +152,40 @@ export function SiteProductsPanel({
     setPreviewImageIdx(0);
   }, []);
 
+  const loadCategories = useCallback(async () => {
+    try {
+      const res = await apiRequest<ProductCategoryResponse[]>(
+        `/api/workspace/sites/${siteId}/categories`,
+        { token }
+      );
+      setCategories(res.data);
+    } catch {
+      // 忽略分类列表加载失败
+    }
+  }, [siteId, token]);
+
+  const buildFilterQuery = useCallback(() => {
+    const params = new URLSearchParams();
+    if (filterCategory) params.set('category', filterCategory);
+    if (filterStatus) params.set('publishStatus', filterStatus);
+    if (filterKeyword.trim()) params.set('keyword', filterKeyword.trim());
+    return params.toString();
+  }, [filterCategory, filterStatus, filterKeyword]);
+
   const loadProductList = useCallback(async (): Promise<ProductSummaryResponse[] | null> => {
     setListLoading(true);
     setListError(null);
     try {
-      const res = await apiRequest<ProductSummaryResponse[]>(
-        `/api/workspace/sites/${siteId}/products`,
-        { token }
-      );
-      setProducts(res.data);
-      return res.data;
+      const qs = buildFilterQuery();
+      const [prodRes] = await Promise.all([
+        apiRequest<ProductSummaryResponse[]>(
+          `/api/workspace/sites/${siteId}/products${qs ? `?${qs}` : ''}`,
+          { token }
+        ),
+        loadCategories(),
+      ]);
+      setProducts(prodRes.data);
+      return prodRes.data;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onAuthExpired();
@@ -152,7 +196,7 @@ export function SiteProductsPanel({
     } finally {
       setListLoading(false);
     }
-  }, [siteId, token, onAuthExpired]);
+  }, [siteId, token, buildFilterQuery, loadCategories, onAuthExpired]);
 
   const openExistingProduct = useCallback(
     async (productId: string, nextMode: 'edit' | 'preview' = 'edit') => {
@@ -194,26 +238,33 @@ export function SiteProductsPanel({
   }, [resetEditorState]);
 
   useEffect(() => {
-    let active = true;
     activeContextSeqRef.current += 1;
     resetEditorState();
     setSelectedProductId(null);
+    setFilterCategory('');
+    setFilterStatus('');
+    setFilterKeyword('');
+    setImportReport(null);
     setCreateRequestKey(generateProductRequestKey());
+    return () => {
+      abortInFlightUploads();
+    };
+  }, [siteId, resetEditorState, abortInFlightUploads]);
 
-    async function init() {
+  useEffect(() => {
+    let active = true;
+    async function refreshList() {
       const list = await loadProductList();
       if (!active || !list) return;
-      if (list.length > 0) {
+      if (!selectedProductId && !dirty && list.length > 0) {
         void openExistingProduct(list[0].id, 'edit');
       }
     }
-    void init();
-
+    void refreshList();
     return () => {
       active = false;
-      abortInFlightUploads();
     };
-  }, [siteId, loadProductList, openExistingProduct, resetEditorState, abortInFlightUploads]);
+  }, [loadProductList]);
 
   const uploadSingleFile = useCallback(
     async (localId: string, file: File) => {
@@ -334,9 +385,20 @@ export function SiteProductsPanel({
       return null;
     }
 
+    const parsedTags = tagsInput
+      .split(/[,，]/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const cleanedSpecs = specs
+      .map((s) => ({ name: s.name.trim(), value: s.value.trim() }))
+      .filter((s) => s.name.length > 0);
+
     const payload: SaveProductDraftRequest = {
       name: trimmedName,
       modelNo: modelNo.trim(),
+      categoryName: categoryName.trim(),
+      tags: parsedTags,
+      specs: cleanedSpecs,
       description,
       imageAssetIds: images.map((img) => img.assetId),
       ...(selectedProductId
@@ -489,12 +551,218 @@ export function SiteProductsPanel({
     }
   }
 
+  async function handleAddCategory(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    try {
+      await apiRequest(`/api/workspace/sites/${siteId}/categories`, {
+        method: 'POST',
+        token,
+        body: { name: trimmed },
+      });
+      setNewCategoryName('');
+      await loadCategories();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onAuthExpired();
+        return;
+      }
+      setListError(err instanceof Error ? err.message : '新增分类失败');
+    }
+  }
+
+  async function handleDownloadExcel(kind: 'template' | 'export') {
+    setExcelBusy(true);
+    setListError(null);
+    try {
+      const qs = kind === 'export' ? buildFilterQuery() : '';
+      const path =
+        kind === 'template'
+          ? `/api/workspace/sites/${siteId}/products/excel/template`
+          : `/api/workspace/sites/${siteId}/products/excel/export${qs ? `?${qs}` : ''}`;
+      const resp = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+      if (resp.status === 401) {
+        onAuthExpired();
+        return;
+      }
+      if (!resp.ok) {
+        throw new Error(`下载失败 (${resp.status})`);
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = kind === 'template' ? 'products-template.xlsx' : 'products-export.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : '下载 Excel 失败');
+    } finally {
+      setExcelBusy(false);
+    }
+  }
+
+  async function handleImportExcelFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (excelInputRef.current) excelInputRef.current.value = '';
+    if (!file) return;
+    setExcelBusy(true);
+    setListError(null);
+    setImportReport(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await apiUpload<ProductExcelImportResponse>(
+        `/api/workspace/sites/${siteId}/products/excel/import`,
+        formData,
+        { token }
+      );
+      setImportReport(res.data);
+      await loadProductList();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onAuthExpired();
+        return;
+      }
+      setListError(err instanceof Error ? err.message : '导入产品 Excel 失败');
+    } finally {
+      setExcelBusy(false);
+    }
+  }
+
   const activePreviewImage = images[previewImageIdx] || images[0] || null;
   const uploadingCount = uploadQueue.filter((q) => q.status === 'uploading').length;
   const failedCount = uploadQueue.filter((q) => q.status === 'error').length;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div className="space-y-4">
+      {/* 分类管理与 Excel 导入导出工具栏 */}
+      <div className="rounded-xl bg-white border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="按分类筛选产品"
+              value={filterCategory}
+              onChange={(e) => setFilterCategory(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+            >
+              <option value="">全部分类</option>
+              {categories.map((cat) => (
+                <option key={cat.slug} value={cat.name}>
+                  {cat.name}（{cat.productCount}）
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="按发布状态筛选产品"
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+            >
+              <option value="">全部状态</option>
+              <option value="PUBLISHED">已发布</option>
+              <option value="DRAFT">仅草稿</option>
+            </select>
+            <input
+              type="text"
+              value={filterKeyword}
+              onChange={(e) => setFilterKeyword(e.target.value)}
+              placeholder="搜名称或型号"
+              className="w-36 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={excelBusy}
+              onClick={() => void handleDownloadExcel('template')}
+              className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              下载模板
+            </button>
+            <input
+              ref={excelInputRef}
+              type="file"
+              accept=".xlsx"
+              onChange={(e) => void handleImportExcelFile(e)}
+              className="hidden"
+              id={`prod-excel-import-${siteId}`}
+            />
+            <label
+              htmlFor={`prod-excel-import-${siteId}`}
+              className="rounded-md border border-blue-300 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 cursor-pointer"
+            >
+              导入 Excel
+            </label>
+            <button
+              type="button"
+              disabled={excelBusy}
+              onClick={() => void handleDownloadExcel('export')}
+              className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+            >
+              按筛选导出
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleAddCategory} className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+          <span className="text-xs text-slate-500">分类维护：</span>
+          {categories.map((c) => (
+            <span
+              key={c.slug}
+              className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-700"
+            >
+              {c.name} ({c.productCount})
+            </span>
+          ))}
+          <input
+            type="text"
+            maxLength={128}
+            value={newCategoryName}
+            onChange={(e) => setNewCategoryName(e.target.value)}
+            placeholder="新增分类名"
+            className="w-32 rounded border border-slate-300 px-2 py-1 text-xs"
+          />
+          <button
+            type="submit"
+            className="rounded border border-slate-300 px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            + 添加
+          </button>
+        </form>
+
+        {importReport && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-slate-900">
+                导入结果：共 {importReport.totalRows} 行 · 成功 {importReport.successCount}（新建 {importReport.createdCount} / 更新 {importReport.updatedCount}）· 失败 {importReport.failedCount}
+              </span>
+              <button
+                type="button"
+                onClick={() => setImportReport(null)}
+                className="text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                关闭
+              </button>
+            </div>
+            {importReport.errors.length > 0 && (
+              <ul className="list-disc pl-5 text-rose-700 space-y-0.5">
+                {importReport.errors.map((err, i) => (
+                  <li key={i}>
+                    第 {err.rowNumber} 行{err.identifier ? `（${err.identifier}）` : ''}：{err.message}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* 左侧产品列表 */}
       <aside className="lg:col-span-4 rounded-xl bg-white border border-slate-200 overflow-hidden">
         <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
@@ -711,6 +979,100 @@ export function SiteProductsPanel({
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-blue-500 focus:outline-none"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">产品分类</label>
+                  <input
+                    type="text"
+                    list={`site-categories-list-${siteId}`}
+                    maxLength={128}
+                    value={categoryName}
+                    onChange={(e) => {
+                      setCategoryName(e.target.value);
+                      setDirty(true);
+                    }}
+                    placeholder="例如：Valves"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                  <datalist id={`site-categories-list-${siteId}`}>
+                    {categories.map((cat) => (
+                      <option key={cat.slug} value={cat.name} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">产品标签（逗号分隔）</label>
+                  <input
+                    type="text"
+                    value={tagsInput}
+                    onChange={(e) => {
+                      setTagsInput(e.target.value);
+                      setDirty(true);
+                    }}
+                    placeholder="例如：CE, ISO9001, Stainless"
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* 规格参数表 */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-700">
+                    产品规格（{specs.length} 项）
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSpecs((prev) => [...prev, { name: '', value: '' }]);
+                      setDirty(true);
+                    }}
+                    className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    + 添加规格
+                  </button>
+                </div>
+                {specs.length > 0 && (
+                  <div className="space-y-2">
+                    {specs.map((spec, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={spec.name}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSpecs((prev) => prev.map((item, i) => (i === idx ? { ...item, name: val } : item)));
+                            setDirty(true);
+                          }}
+                          placeholder="规格名（如 Material）"
+                          className="col-span-5 rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          maxLength={500}
+                          value={spec.value}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSpecs((prev) => prev.map((item, i) => (i === idx ? { ...item, value: val } : item)));
+                            setDirty(true);
+                          }}
+                          placeholder="规格值（如 316L）"
+                          className="col-span-6 rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSpecs((prev) => prev.filter((_, i) => i !== idx));
+                            setDirty(true);
+                          }}
+                          className="col-span-1 text-xs text-rose-600 hover:text-rose-800 cursor-pointer"
+                        >
+                          删
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* 图片上传与失败重试 */}
@@ -973,6 +1335,22 @@ export function SiteProductsPanel({
                       )}
                     </div>
 
+                    {specs.length > 0 && (
+                      <div className="border-t border-slate-200 pt-4">
+                        <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                          Specifications
+                        </div>
+                        <dl className="divide-y divide-slate-100 text-xs">
+                          {specs.map((sp, i) => (
+                            <div key={i} className="py-1.5 flex justify-between gap-4">
+                              <dt className="text-slate-500">{sp.name}</dt>
+                              <dd className="font-medium text-slate-900">{sp.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    )}
+
                     <div className="border-t border-slate-200 pt-4">
                       <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
                         Description
@@ -997,6 +1375,7 @@ export function SiteProductsPanel({
           )}
         </div>
       </section>
+      </div>
     </div>
   );
 }

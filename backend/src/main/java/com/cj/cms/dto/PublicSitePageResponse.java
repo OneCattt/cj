@@ -53,6 +53,9 @@ public class PublicSitePageResponse {
     /** 当前站点已发布产品摘要（供首页推荐产品区块展示，不含草稿产品） */
     private List<PublicProductListResponse.ProductItem> featuredProducts;
 
+    /** 当前站点已发布的默认联系表单快照（供联系页交互式表单渲染，未发布时为空，Issue #16） */
+    private PublicContactFormResponse contactForm;
+
     public String getSiteId() {
         return siteId;
     }
@@ -171,6 +174,14 @@ public class PublicSitePageResponse {
 
     public void setFeaturedProducts(List<PublicProductListResponse.ProductItem> featuredProducts) {
         this.featuredProducts = featuredProducts;
+    }
+
+    public PublicContactFormResponse getContactForm() {
+        return contactForm;
+    }
+
+    public void setContactForm(PublicContactFormResponse contactForm) {
+        this.contactForm = contactForm;
     }
 
     /**

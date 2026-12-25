@@ -19,6 +19,7 @@ import { InquiryInboxPanel } from './components/InquiryInboxPanel';
 import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { PageDraftPanel } from './components/PageDraftPanel';
 import { SiteBrandPanel } from './components/SiteBrandPanel';
+import { SiteFormsPanel } from './components/SiteFormsPanel';
 import { SiteProductsPanel } from './components/SiteProductsPanel';
 
 const TOKEN_STORAGE_KEY = 'cj_workspace_token';
@@ -107,7 +108,7 @@ export default function App() {
   const [siteDetail, setSiteDetail] = useState<SiteDetailResponse | null>(null);
   const [siteDetailLoading, setSiteDetailLoading] = useState(false);
   const [siteDetailError, setSiteDetailError] = useState<string | null>(null);
-  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'products' | 'inquiries' | 'brand'>('pages');
+  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'products' | 'forms' | 'inquiries' | 'brand'>('pages');
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [publishingPageId, setPublishingPageId] = useState<string | null>(null);
   const [pageActionFeedback, setPageActionFeedback] = useState<{
@@ -725,6 +726,17 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setSiteSectionTab('forms')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'forms'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    联系表单
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setSiteSectionTab('inquiries')}
                     className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                       siteSectionTab === 'inquiries'
@@ -747,7 +759,14 @@ export default function App() {
                   </button>
                 </div>
 
-                {siteSectionTab === 'brand' && token ? (
+                {siteSectionTab === 'forms' && token ? (
+                  <SiteFormsPanel
+                    key={`site-forms-${siteDetail.site.id}`}
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    onAuthExpired={handleLogout}
+                  />
+                ) : siteSectionTab === 'brand' && token ? (
                   <SiteBrandPanel
                     key={`site-brand-${siteDetail.site.id}`}
                     token={token}

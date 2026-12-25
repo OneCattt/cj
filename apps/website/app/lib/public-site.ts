@@ -95,12 +95,22 @@ export const fetchPublicSitePage = cache(async (
 });
 
 /**
- * 按真实访问域名向后端查询已发布产品列表（严格来自已发布快照，不暴露草稿产品，Q11、Q49）。
+ * 按真实访问域名向后端查询已发布产品列表（支持分类、标签、关键词与分页筛选，Issue #14）。
  */
 export const fetchPublicProducts = cache(async (
-  host: string
+  host: string,
+  category?: string,
+  tag?: string,
+  page = 1,
+  pageSize = 12
 ): Promise<PublicLookupResult<PublicProductListResponse>> => {
-  const query = new URLSearchParams({ host });
+  const query = new URLSearchParams({
+    host,
+    page: String(Math.max(1, page)),
+    pageSize: String(Math.min(100, Math.max(1, pageSize))),
+  });
+  if (category) query.set('category', category);
+  if (tag) query.set('tag', tag);
   return fetchBackendJson<PublicProductListResponse>(
     `${BACKEND_INTERNAL_URL}/api/public/products?${query.toString()}`,
     host

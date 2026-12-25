@@ -2,11 +2,13 @@ import {
   PageBlock,
   parseBlocksJson,
   parseThemeConfig,
+  PublicContactFormResponse,
   PublicProductSummaryItem,
   PublicSitePageResponse,
   sanitizeHref,
   SiteThemeConfig,
 } from '@cj/shared';
+import { ContactFormClient } from './ContactFormClient';
 import { PublicSiteShell } from './PublicSiteShell';
 
 interface SitePageRendererProps {
@@ -26,7 +28,8 @@ function renderBlock(
   block: PageBlock,
   theme: SiteThemeConfig,
   siteName: string,
-  featuredProducts: PublicProductSummaryItem[]
+  featuredProducts: PublicProductSummaryItem[],
+  contactForm?: PublicContactFormResponse | null
 ) {
   const props = block.props || {};
 
@@ -264,48 +267,16 @@ function renderBlock(
           key={block.id}
           data-block-type="inquiry-form"
           style={{
-            padding: '64px 24px',
+            padding: '56px 16px',
             backgroundColor: theme.surfaceColor,
           }}
         >
-          <div style={{ maxWidth: '640px', margin: '0 auto' }}>
-            <h2 style={{ margin: 0, fontSize: '1.75rem', fontWeight: 700, color: theme.accentColor }}>
-              {title}
-            </h2>
-            <div
-              style={{
-                marginTop: '24px',
-                border: '1px solid #e2e8f0',
-                borderRadius: '12px',
-                padding: '24px',
-                backgroundColor: '#f8fafc',
-                display: 'grid',
-                gap: '14px',
-              }}
-            >
-              <div style={{ fontSize: '0.875rem', color: '#475569' }}>Name / Company</div>
-              <div style={{ height: '40px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff' }} />
-              <div style={{ fontSize: '0.875rem', color: '#475569' }}>Email</div>
-              <div style={{ height: '40px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff' }} />
-              <div style={{ fontSize: '0.875rem', color: '#475569' }}>Message</div>
-              <div style={{ height: '96px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff' }} />
-              <div>
-                <span
-                  style={{
-                    display: 'inline-block',
-                    backgroundColor: theme.primaryColor,
-                    color: '#ffffff',
-                    padding: '10px 20px',
-                    borderRadius: '8px',
-                    fontSize: '0.9rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  {submitText}
-                </span>
-              </div>
-            </div>
-          </div>
+          <ContactFormClient
+            title={title}
+            submitText={submitText}
+            primaryColor={theme.primaryColor}
+            contactForm={contactForm}
+          />
         </section>
       );
     }
@@ -352,7 +323,7 @@ export function SitePageRenderer({ page }: SitePageRendererProps) {
       footerMeta={`${page.host} · v${page.publishedVersionNo}`}
     >
       <div data-published-version={page.publishedVersionNo}>
-        {blocks.map((block) => renderBlock(block, theme, page.siteName, featuredProducts))}
+        {blocks.map((block) => renderBlock(block, theme, page.siteName, featuredProducts, page.contactForm))}
       </div>
     </PublicSiteShell>
   );

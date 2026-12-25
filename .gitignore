@@ -17,6 +17,7 @@ out/
 .env
 .env.local
 deploy/.env
+backend/.local-data/
 
 # IDE / OS
 .idea/

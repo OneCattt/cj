@@ -12,3 +12,7 @@ spring:
     exclude:
       - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
       - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
+cj:
+  storage:
+    local-dir: ${java.io.tmpdir}/cj-cms-test-media

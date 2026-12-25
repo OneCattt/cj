@@ -28,6 +28,9 @@ public class CjProperties {
     /** 新工作空间默认资源额度配置（Q53） */
     private WorkspaceDefaults workspaceDefaults = new WorkspaceDefaults();
 
+    /** 媒体文件本地存储配置（后续可平滑切换至对象存储） */
+    private Storage storage = new Storage();
+
     public Brand getBrand() {
         return brand;
     }
@@ -66,6 +69,14 @@ public class CjProperties {
 
     public void setWorkspaceDefaults(WorkspaceDefaults workspaceDefaults) {
         this.workspaceDefaults = workspaceDefaults;
+    }
+
+    public Storage getStorage() {
+        return storage;
+    }
+
+    public void setStorage(Storage storage) {
+        this.storage = storage;
     }
 
     /**
@@ -240,6 +251,33 @@ public class CjProperties {
 
         public void setInitialAiCredits(long initialAiCredits) {
             this.initialAiCredits = initialAiCredits;
+        }
+    }
+
+    /**
+     * 媒体文件存储与上传校验配置。
+     */
+    public static class Storage {
+        /** 本地媒体存储根目录，非空 */
+        private String localDir = "./.local-data/media";
+
+        /** 单张图片最大允许字节数，单位：字节，默认 10 MB */
+        private long maxImageSizeBytes = 10L * 1024 * 1024;
+
+        public String getLocalDir() {
+            return localDir;
+        }
+
+        public void setLocalDir(String localDir) {
+            this.localDir = localDir;
+        }
+
+        public long getMaxImageSizeBytes() {
+            return maxImageSizeBytes;
+        }
+
+        public void setMaxImageSizeBytes(long maxImageSizeBytes) {
+            this.maxImageSizeBytes = maxImageSizeBytes;
         }
     }
 }

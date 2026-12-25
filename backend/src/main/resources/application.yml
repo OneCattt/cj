@@ -21,6 +21,10 @@ spring:
       timeout: 3s
   jackson:
     time-zone: UTC
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 15MB
 
 mybatis-plus:
   configuration:
@@ -60,3 +64,6 @@ cj:
     max-domains-per-site: 3
     max-languages-per-site: 5
     initial-ai-credits: 1000
+  storage:
+    local-dir: ${CJ_STORAGE_LOCAL_DIR:./.local-data/media}
+    max-image-size-bytes: 10485760

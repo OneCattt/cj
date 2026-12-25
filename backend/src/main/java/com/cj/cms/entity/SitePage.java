@@ -27,8 +27,11 @@ public class SitePage {
     /** 页面标识，如 home、products、about、contact，非空 */
     private String pageKey;
 
-    /** 页面标题，非空 */
+    /** 页面标题（草稿态），非空 */
     private String title;
+
+    /** 已发布页面标题快照，未发布时为空 */
+    private String publishedTitle;
 
     /** 页面访问路径，如 /、/products，同站点未删除唯一，非空 */
     private String path;
@@ -44,6 +47,12 @@ public class SitePage {
 
     /** 发布状态，枚举值：DRAFT（未发布）、PUBLISHED（已发布），非空 */
     private String publishStatus;
+
+    /** 当前线上发布版本号，0 表示尚未发布 */
+    private Integer publishedVersionNo;
+
+    /** 最近一次发布时间（UTC），未发布时为空 */
+    private LocalDateTime lastPublishedTime;
 
     /** 页面展示排序，默认 0 */
     private Integer sortOrder;
@@ -104,6 +113,14 @@ public class SitePage {
         this.title = title;
     }
 
+    public String getPublishedTitle() {
+        return publishedTitle;
+    }
+
+    public void setPublishedTitle(String publishedTitle) {
+        this.publishedTitle = publishedTitle;
+    }
+
     public String getPath() {
         return path;
     }
@@ -142,6 +159,22 @@ public class SitePage {
 
     public void setPublishStatus(String publishStatus) {
         this.publishStatus = publishStatus;
+    }
+
+    public Integer getPublishedVersionNo() {
+        return publishedVersionNo;
+    }
+
+    public void setPublishedVersionNo(Integer publishedVersionNo) {
+        this.publishedVersionNo = publishedVersionNo;
+    }
+
+    public LocalDateTime getLastPublishedTime() {
+        return lastPublishedTime;
+    }
+
+    public void setLastPublishedTime(LocalDateTime lastPublishedTime) {
+        this.lastPublishedTime = lastPublishedTime;
     }
 
     public Integer getSortOrder() {

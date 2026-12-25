@@ -1,0 +1,200 @@
+package com.cj.cms.dto;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 访客公开站点解析响应，仅包含已发布版本的展示数据，绝不返回草稿或未发布页面（Q6、Q49、Q58）。
+ */
+public class PublicSitePageResponse {
+
+    /** 站点 ID（字符串格式），非空 */
+    private String siteId;
+
+    /** 站点名称，非空 */
+    private String siteName;
+
+    /** 命中的访问域名（不含端口），非空 */
+    private String host;
+
+    /** 站点默认语言代码，如 en */
+    private String defaultLanguage;
+
+    /** 站点时区，如 Asia/Shanghai */
+    private String timezone;
+
+    /** 站点主题配置 JSON，非空 */
+    private String themeConfigJson;
+
+    /** 页面标识，如 home */
+    private String pageKey;
+
+    /** 已发布页面标题，非空 */
+    private String title;
+
+    /** 已发布访问路径，如 / */
+    private String path;
+
+    /** 已发布版本号，大于等于 1 */
+    private int publishedVersionNo;
+
+    /** 已发布区块快照 JSON，非空 */
+    private String blocksJson;
+
+    /** 最近发布时间（UTC） */
+    private LocalDateTime lastPublishedTime;
+
+    /** 当前站点已发布的导航页面列表（不含未发布页面） */
+    private List<NavItem> navPages;
+
+    /** 当前站点已发布产品摘要（供首页推荐产品区块展示，不含草稿产品） */
+    private List<PublicProductListResponse.ProductItem> featuredProducts;
+
+    public String getSiteId() {
+        return siteId;
+    }
+
+    public void setSiteId(String siteId) {
+        this.siteId = siteId;
+    }
+
+    public String getSiteName() {
+        return siteName;
+    }
+
+    public void setSiteName(String siteName) {
+        this.siteName = siteName;
+    }
+
+    public String getHost() {
+        return host;
+    }
+
+    public void setHost(String host) {
+        this.host = host;
+    }
+
+    public String getDefaultLanguage() {
+        return defaultLanguage;
+    }
+
+    public void setDefaultLanguage(String defaultLanguage) {
+        this.defaultLanguage = defaultLanguage;
+    }
+
+    public String getTimezone() {
+        return timezone;
+    }
+
+    public void setTimezone(String timezone) {
+        this.timezone = timezone;
+    }
+
+    public String getThemeConfigJson() {
+        return themeConfigJson;
+    }
+
+    public void setThemeConfigJson(String themeConfigJson) {
+        this.themeConfigJson = themeConfigJson;
+    }
+
+    public String getPageKey() {
+        return pageKey;
+    }
+
+    public void setPageKey(String pageKey) {
+        this.pageKey = pageKey;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public String getPath() {
+        return path;
+    }
+
+    public void setPath(String path) {
+        this.path = path;
+    }
+
+    public int getPublishedVersionNo() {
+        return publishedVersionNo;
+    }
+
+    public void setPublishedVersionNo(int publishedVersionNo) {
+        this.publishedVersionNo = publishedVersionNo;
+    }
+
+    public String getBlocksJson() {
+        return blocksJson;
+    }
+
+    public void setBlocksJson(String blocksJson) {
+        this.blocksJson = blocksJson;
+    }
+
+    public LocalDateTime getLastPublishedTime() {
+        return lastPublishedTime;
+    }
+
+    public void setLastPublishedTime(LocalDateTime lastPublishedTime) {
+        this.lastPublishedTime = lastPublishedTime;
+    }
+
+    public List<NavItem> getNavPages() {
+        return navPages;
+    }
+
+    public void setNavPages(List<NavItem> navPages) {
+        this.navPages = navPages;
+    }
+
+    public List<PublicProductListResponse.ProductItem> getFeaturedProducts() {
+        return featuredProducts;
+    }
+
+    public void setFeaturedProducts(List<PublicProductListResponse.ProductItem> featuredProducts) {
+        this.featuredProducts = featuredProducts;
+    }
+
+    /**
+     * 公开站点导航项（仅已发布页面）。
+     */
+    public static class NavItem {
+
+        /** 已发布页面标题，非空 */
+        private String title;
+
+        /** 页面路径，非空 */
+        private String path;
+
+        public NavItem() {
+        }
+
+        public NavItem(String title, String path) {
+            this.title = title;
+            this.path = path;
+        }
+
+        public String getTitle() {
+            return title;
+        }
+
+        public void setTitle(String title) {
+            this.title = title;
+        }
+
+        public String getPath() {
+            return path;
+        }
+
+        public void setPath(String path) {
+            this.path = path;
+        }
+    }
+}

@@ -59,6 +59,9 @@ services:
       CJ_BOOTSTRAP_ADMIN_USERNAME: ${CJ_BOOTSTRAP_ADMIN_USERNAME:-admin}
       CJ_BOOTSTRAP_ADMIN_PASSWORD: ${CJ_BOOTSTRAP_ADMIN_PASSWORD:-Admin@123456}
       CJ_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${CJ_BOOTSTRAP_ADMIN_DISPLAY_NAME:-平台管理员}
+      CJ_STORAGE_LOCAL_DIR: /app/media
+    volumes:
+      - media_data:/app/media
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health"]
       interval: 15s
@@ -88,6 +91,8 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8080
 
   caddy:
     image: caddy:2-alpine
@@ -108,12 +113,13 @@ services:
       - "8082:8082"
       - "8083:8083"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${CADDYFILE_PATH:-./Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
 
 volumes:
   mysql_data:
   redis_data:
+  media_data:
   caddy_data:
   caddy_config:

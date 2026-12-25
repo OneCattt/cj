@@ -34,7 +34,7 @@ cp deploy/.env.example deploy/.env
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 ```
 
-默认本地端口（可在 `deploy/.env` 中替换为受控域名，由 Caddy 自动管理 HTTPS）：
+默认本地端口（可在 `deploy/.env` 中切换为 `CADDYFILE_PATH=./Caddyfile.https` 并配置受控域名与 `*.preview.<domain>` 泛解析，由 Caddy 结合 `/api/public/tls/verify` 自动按需签发子域名 HTTPS 证书）：
 - 平台管理后台：`http://localhost:8081`（默认管理员 `admin` / `Admin@123456`）
 - 客户工作台：`http://localhost:8082`
-- 访客站：`http://localhost:8083`
+- 访客站：`http://localhost:8083`（按请求 `Host` / `X-Forwarded-Host` 解析测试子域名）

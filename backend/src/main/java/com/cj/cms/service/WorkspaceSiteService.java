@@ -306,6 +306,8 @@ public class WorkspaceSiteService {
                 page.setDraftBlocksJson(blocksNode.isMissingNode() ? "[]" : objectMapper.writeValueAsString(blocksNode));
                 page.setPublishedBlocksJson(null);
                 page.setPublishStatus("DRAFT");
+                page.setPublishedVersionNo(0);
+                page.setLastPublishedTime(null);
                 page.setSortOrder(node.path("sortOrder").asInt(idx));
                 page.setCreateUserId(operatorId);
                 page.setUpdateUserId(operatorId);
@@ -359,8 +361,10 @@ public class WorkspaceSiteService {
         summary.setPath(page.getPath());
         summary.setHome(page.getIsHome() != null && page.getIsHome() == 1);
         summary.setPublishStatus(page.getPublishStatus());
+        summary.setPublishedVersionNo(page.getPublishedVersionNo() == null ? 0 : page.getPublishedVersionNo());
         summary.setDraftBlockCount(countBlocks(page.getDraftBlocksJson()));
         summary.setSortOrder(page.getSortOrder() == null ? 0 : page.getSortOrder());
+        summary.setLastPublishedTime(page.getLastPublishedTime());
         summary.setUpdateTime(page.getUpdateTime());
         return summary;
     }

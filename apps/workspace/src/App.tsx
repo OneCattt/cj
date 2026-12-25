@@ -2,15 +2,19 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   apiRequest,
+  buildSitePublicUrl,
   CreateSiteRequest,
   formatBytes,
   formatUtcTime,
   LoginResponse,
+  PublishPageResponse,
   SiteDetailResponse,
   SiteSummaryResponse,
   SiteTemplateResponse,
   WorkspaceDashboardResponse,
 } from '@cj/shared';
+import { PageDraftPanel } from './components/PageDraftPanel';
+import { SiteProductsPanel } from './components/SiteProductsPanel';
 
 const TOKEN_STORAGE_KEY = 'cj_workspace_token';
 const ACTIVE_SITE_STORAGE_KEY = 'cj_workspace_active_site_id';
@@ -58,6 +62,13 @@ export default function App() {
   const [siteDetail, setSiteDetail] = useState<SiteDetailResponse | null>(null);
   const [siteDetailLoading, setSiteDetailLoading] = useState(false);
   const [siteDetailError, setSiteDetailError] = useState<string | null>(null);
+  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'products'>('pages');
+  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const [publishingPageId, setPublishingPageId] = useState<string | null>(null);
+  const [pageActionFeedback, setPageActionFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
   const latestSiteRequestRef = useRef(0);
 
   // 建站表单状态
@@ -79,6 +90,8 @@ export default function App() {
     setTemplates([]);
     setActiveSiteId(null);
     setSiteDetail(null);
+    setEditingPageId(null);
+    setPageActionFeedback(null);
     setLoadError(null);
     setCreateFeedback(null);
   }, []);
@@ -88,6 +101,9 @@ export default function App() {
     setActiveSiteId(siteId);
     setSiteDetail(null);
     setSiteDetailError(null);
+    setSiteSectionTab('pages');
+    setEditingPageId(null);
+    setPageActionFeedback(null);
     if (siteId) {
       localStorage.setItem(ACTIVE_SITE_STORAGE_KEY, siteId);
     } else {
@@ -134,7 +150,7 @@ export default function App() {
   );
 
   const loadSiteDetail = useCallback(
-    async (activeToken: string, siteId: string) => {
+    async (activeToken: string, siteId: string): Promise<boolean> => {
       const requestId = ++latestSiteRequestRef.current;
       setSiteDetailLoading(true);
       setSiteDetailError(null);
@@ -142,18 +158,20 @@ export default function App() {
         const res = await apiRequest<SiteDetailResponse>(`/api/workspace/sites/${siteId}`, {
           token: activeToken,
         });
-        if (requestId !== latestSiteRequestRef.current) return;
+        if (requestId !== latestSiteRequestRef.current) return false;
         setSiteDetail(res.data);
+        return true;
       } catch (err) {
-        if (requestId !== latestSiteRequestRef.current) return;
+        if (requestId !== latestSiteRequestRef.current) return false;
         if (err instanceof ApiError && err.status === 401) {
           handleLogout();
-          return;
+          return false;
         }
         if (err instanceof ApiError && err.status === 404) {
           selectSite(null);
         }
         setSiteDetailError(err instanceof Error ? err.message : '加载站点详情失败');
+        return false;
       } finally {
         if (requestId === latestSiteRequestRef.current) {
           setSiteDetailLoading(false);
@@ -162,6 +180,46 @@ export default function App() {
     },
     [handleLogout, selectSite]
   );
+
+  const refreshActiveSiteAndWorkspace = useCallback(async (): Promise<boolean> => {
+    if (!token || !activeSiteId) return false;
+    const [siteOk, wsOk] = await Promise.all([
+      loadSiteDetail(token, activeSiteId),
+      loadWorkspaceData(token),
+    ]);
+    return siteOk && wsOk;
+  }, [token, activeSiteId, loadSiteDetail, loadWorkspaceData]);
+
+  async function handleQuickPublishPage(pageId: string, pageTitle: string) {
+    if (!token || !activeSiteId) return;
+    setPublishingPageId(pageId);
+    setPageActionFeedback(null);
+    try {
+      const res = await apiRequest<PublishPageResponse>(
+        `/api/workspace/sites/${activeSiteId}/pages/${pageId}/publish`,
+        { method: 'POST', token }
+      );
+      const refreshed = await refreshActiveSiteAndWorkspace();
+      const publicUrl = buildSitePublicUrl(res.data.testDomain, res.data.path);
+      setPageActionFeedback({
+        type: 'success',
+        text: refreshed
+          ? `「${pageTitle}」已发布 v${res.data.publishedVersionNo}（${publicUrl}）`
+          : `「${pageTitle}」已发布 v${res.data.publishedVersionNo}；页面列表刷新失败，请手动刷新，勿重复提交`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleLogout();
+        return;
+      }
+      setPageActionFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '页面发布失败',
+      });
+    } finally {
+      setPublishingPageId(null);
+    }
+  }
 
   useEffect(() => {
     if (token) {
@@ -406,6 +464,15 @@ export default function App() {
               <div className="rounded-xl bg-white border border-slate-200 py-14 text-center text-sm text-slate-500">
                 加载站点管理视图...
               </div>
+            ) : siteDetail && editingPageId && token ? (
+              <PageDraftPanel
+                token={token}
+                siteId={siteDetail.site.id}
+                pageId={editingPageId}
+                onClose={() => setEditingPageId(null)}
+                onAuthExpired={handleLogout}
+                onChanged={refreshActiveSiteAndWorkspace}
+              />
             ) : siteDetail ? (
               <>
                 <div className="rounded-xl bg-white border border-slate-200 p-6">
@@ -413,7 +480,13 @@ export default function App() {
                     <div>
                       <div className="flex items-center gap-2.5">
                         <h1 className="text-xl font-semibold text-slate-900">{siteDetail.site.name}</h1>
-                        <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                            siteDetail.site.publishStatus === 'PUBLISHED'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-amber-50 text-amber-700'
+                          }`}
+                        >
                           {PUBLISH_STATUS_LABEL[siteDetail.site.publishStatus] || siteDetail.site.publishStatus}
                         </span>
                       </div>
@@ -426,51 +499,162 @@ export default function App() {
                         <span>时区：{siteDetail.site.timezone}</span>
                       </div>
                     </div>
+
+                    {siteDetail.site.publishStatus === 'PUBLISHED' && (
+                      <a
+                        href={buildSitePublicUrl(siteDetail.site.testDomain, '/')}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                      >
+                        打开测试域名 ↗
+                      </a>
+                    )}
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-white border border-slate-200 overflow-hidden">
-                  <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-slate-900">
-                      站点页面草稿（{siteDetail.pages.length}）
-                    </h2>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-slate-200 text-sm">
-                      <thead className="bg-slate-50 text-left text-xs font-medium text-slate-500">
-                        <tr>
-                          <th className="px-6 py-3">页面名称</th>
-                          <th className="px-6 py-3">路径</th>
-                          <th className="px-6 py-3">草稿区块</th>
-                          <th className="px-6 py-3">状态</th>
-                          <th className="px-6 py-3">更新时间</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200 bg-white">
-                        {siteDetail.pages.map((page) => (
-                          <tr key={page.id}>
-                            <td className="px-6 py-3.5 font-medium text-slate-900">
-                              {page.title}
-                              {page.home && (
-                                <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700">
-                                  首页
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-6 py-3.5 font-mono text-xs text-slate-600">{page.path}</td>
-                            <td className="px-6 py-3.5 text-slate-700">{page.draftBlockCount} 个区块</td>
-                            <td className="px-6 py-3.5 text-xs text-slate-600">
-                              {PUBLISH_STATUS_LABEL[page.publishStatus] || page.publishStatus}
-                            </td>
-                            <td className="px-6 py-3.5 text-xs text-slate-500">
-                              {formatUtcTime(page.updateTime)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                <div className="flex items-center gap-2 border-b border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setSiteSectionTab('pages')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'pages'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    站点页面（{siteDetail.pages.length}）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteSectionTab('products')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'products'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    产品管理
+                  </button>
                 </div>
+
+                {siteSectionTab === 'products' && token ? (
+                  <SiteProductsPanel
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    siteName={siteDetail.site.name}
+                    testDomain={siteDetail.site.testDomain}
+                    themeConfigJson={siteDetail.themeConfigJson}
+                    onAuthExpired={handleLogout}
+                    onStorageChanged={() => loadWorkspaceData(token)}
+                  />
+                ) : (
+                  <>
+                    {pageActionFeedback && (
+                      <div
+                        className={`rounded-lg px-4 py-3 text-sm border flex items-center justify-between ${
+                          pageActionFeedback.type === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : 'bg-red-50 border-red-200 text-red-700'
+                        }`}
+                      >
+                        <span>{pageActionFeedback.text}</span>
+                        <button
+                          type="button"
+                          onClick={() => setPageActionFeedback(null)}
+                          className="text-xs opacity-70 hover:opacity-100 cursor-pointer"
+                        >
+                          关闭
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="rounded-xl bg-white border border-slate-200 overflow-hidden">
+                      <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                        <h2 className="text-base font-semibold text-slate-900">
+                          站点页面（{siteDetail.pages.length}）
+                        </h2>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="min-w-full divide-y divide-slate-200 text-sm">
+                          <thead className="bg-slate-50 text-left text-xs font-medium text-slate-500">
+                            <tr>
+                              <th className="px-6 py-3">页面名称</th>
+                              <th className="px-6 py-3">路径</th>
+                              <th className="px-6 py-3">草稿区块</th>
+                              <th className="px-6 py-3">发布状态</th>
+                              <th className="px-6 py-3">最近发布</th>
+                              <th className="px-6 py-3 text-right">操作</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 bg-white">
+                            {siteDetail.pages.map((page) => {
+                              const isPublished = page.publishStatus === 'PUBLISHED';
+                              const pagePublicUrl = buildSitePublicUrl(siteDetail.site.testDomain, page.path);
+                              return (
+                                <tr key={page.id}>
+                                  <td className="px-6 py-3.5 font-medium text-slate-900">
+                                    {page.title}
+                                    {page.home && (
+                                      <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700">
+                                        首页
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-6 py-3.5 font-mono text-xs text-slate-600">{page.path}</td>
+                                  <td className="px-6 py-3.5 text-slate-700">{page.draftBlockCount} 个区块</td>
+                                  <td className="px-6 py-3.5 text-xs">
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 font-medium ${
+                                        isPublished
+                                          ? 'bg-emerald-50 text-emerald-700'
+                                          : 'bg-amber-50 text-amber-700'
+                                      }`}
+                                    >
+                                      {isPublished ? `已发布 v${page.publishedVersionNo}` : '草稿未发布'}
+                                    </span>
+                                  </td>
+                                  <td className="px-6 py-3.5 text-xs text-slate-500">
+                                    {formatUtcTime(page.lastPublishedTime)}
+                                  </td>
+                                  <td className="px-6 py-3.5 text-right">
+                                    <div className="inline-flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingPageId(page.id)}
+                                        className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                      >
+                                        编辑草稿
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={publishingPageId === page.id}
+                                        onClick={() => void handleQuickPublishPage(page.id, page.title)}
+                                        className="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                                      >
+                                        {publishingPageId === page.id ? '发布中...' : '发布'}
+                                      </button>
+                                      {isPublished && (
+                                        <a
+                                          href={pagePublicUrl}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="rounded border border-emerald-300 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                                        >
+                                          访问 ↗
+                                        </a>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                )}
               </>
             ) : null}
           </section>

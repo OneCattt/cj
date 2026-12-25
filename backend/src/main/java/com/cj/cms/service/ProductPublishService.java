@@ -1,0 +1,538 @@
+package com.cj.cms.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.cj.cms.common.BusinessException;
+import com.cj.cms.config.CjProperties;
+import com.cj.cms.dto.PublicProductDetailResponse;
+import com.cj.cms.dto.PublicProductListResponse;
+import com.cj.cms.dto.PublicSitePageResponse;
+import com.cj.cms.dto.PublishProductResponse;
+import com.cj.cms.entity.MediaAsset;
+import com.cj.cms.entity.Site;
+import com.cj.cms.entity.SitePage;
+import com.cj.cms.entity.SiteProduct;
+import com.cj.cms.entity.SiteProductVersion;
+import com.cj.cms.mapper.MediaAssetMapper;
+import com.cj.cms.mapper.SiteMapper;
+import com.cj.cms.mapper.SitePageMapper;
+import com.cj.cms.mapper.SiteProductMapper;
+import com.cj.cms.mapper.SiteProductVersionMapper;
+import com.cj.cms.security.AuthPrincipal;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 站点产品单独发布、公开产品列表/详情解析及已发布图片受控读取服务（Q6、Q11、Q48、Q49、Q58）。
+ * 单独发布单个产品绝不触碰其他草稿产品或页面草稿；发布失败整体回滚并保留上一版线上快照。
+ */
+@Service
+public class ProductPublishService {
+
+    private static final Logger log = LoggerFactory.getLogger(ProductPublishService.class);
+    private static final String STATUS_ACTIVE = "ACTIVE";
+    private static final String STATUS_PUBLISHED = "PUBLISHED";
+
+    private final SiteMapper siteMapper;
+    private final SitePageMapper sitePageMapper;
+    private final SiteProductMapper siteProductMapper;
+    private final SiteProductVersionMapper siteProductVersionMapper;
+    private final MediaAssetMapper mediaAssetMapper;
+    private final CjProperties cjProperties;
+    private final TransactionTemplate transactionTemplate;
+    private final ObjectMapper objectMapper;
+
+    public ProductPublishService(
+            SiteMapper siteMapper,
+            SitePageMapper sitePageMapper,
+            SiteProductMapper siteProductMapper,
+            SiteProductVersionMapper siteProductVersionMapper,
+            MediaAssetMapper mediaAssetMapper,
+            CjProperties cjProperties,
+            TransactionTemplate transactionTemplate,
+            ObjectMapper objectMapper
+    ) {
+        this.siteMapper = siteMapper;
+        this.sitePageMapper = sitePageMapper;
+        this.siteProductMapper = siteProductMapper;
+        this.siteProductVersionMapper = siteProductVersionMapper;
+        this.mediaAssetMapper = mediaAssetMapper;
+        this.cjProperties = cjProperties;
+        this.transactionTemplate = transactionTemplate;
+        this.objectMapper = objectMapper;
+    }
+
+    /**
+     * 单独发布指定产品：校验草稿与图片有效性，原子写入不可变版本快照并更新当前线上版本（Q11）。
+     * 任意校验或写入异常均整体回滚，确保线上仍可正常访问上一版。
+     */
+    public PublishProductResponse publishProduct(Long siteId, Long productId, AuthPrincipal principal) {
+        Long workspaceId = requireWorkspaceId(principal);
+
+        return transactionTemplate.execute(status -> {
+            Site site = findOwnedSite(siteId, workspaceId);
+            SiteProduct product = siteProductMapper.selectOwnedForUpdate(productId, site.getId(), workspaceId);
+            if (product == null) {
+                throw BusinessException.notFound("产品不存在或无权访问");
+            }
+
+            String name = product.getName() == null ? "" : product.getName().trim();
+            if (name.isEmpty()) {
+                throw BusinessException.badRequest("产品名称不能为空，无法发布");
+            }
+            String modelNo = product.getModelNo() == null ? "" : product.getModelNo().trim();
+            String description = product.getDescription() == null ? "" : product.getDescription();
+
+            List<SnapshotImage> verifiedImages = verifyDraftImagesForPublish(product.getImagesJson(), workspaceId);
+            String verifiedImagesJson = writeJson(verifiedImages);
+
+            PublishedProductSnapshot snapshot = new PublishedProductSnapshot(
+                    product.getSlug(),
+                    name,
+                    modelNo,
+                    description,
+                    verifiedImages
+            );
+            String snapshotJson = writeJson(snapshot);
+
+            LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+            int nextVersion = (product.getPublishedVersionNo() == null ? 0 : product.getPublishedVersionNo()) + 1;
+
+            SiteProductVersion versionRecord = new SiteProductVersion();
+            versionRecord.setWorkspaceId(workspaceId);
+            versionRecord.setSiteId(site.getId());
+            versionRecord.setProductId(product.getId());
+            versionRecord.setVersionNo(nextVersion);
+            versionRecord.setSlugSnapshot(product.getSlug());
+            versionRecord.setNameSnapshot(name);
+            versionRecord.setModelNoSnapshot(modelNo);
+            versionRecord.setDescriptionSnapshot(description);
+            versionRecord.setImagesSnapshotJson(verifiedImagesJson);
+            versionRecord.setPublisherId(principal.userId());
+            versionRecord.setCreateUserId(principal.userId());
+            versionRecord.setUpdateUserId(principal.userId());
+            versionRecord.setCreateTime(now);
+            versionRecord.setUpdateTime(now);
+            versionRecord.setIsDeleted(0);
+            siteProductVersionMapper.insert(versionRecord);
+
+            product.setPublishStatus(STATUS_PUBLISHED);
+            product.setPublishedVersionNo(nextVersion);
+            product.setPublishedSnapshotJson(snapshotJson);
+            product.setLastPublishedTime(now);
+            product.setUpdateUserId(principal.userId());
+            product.setUpdateTime(now);
+            siteProductMapper.updateById(product);
+
+            markAssetsPublic(verifiedImages, principal.userId(), now);
+
+            if (!STATUS_PUBLISHED.equals(site.getPublishStatus())) {
+                site.setPublishStatus(STATUS_PUBLISHED);
+                site.setUpdateUserId(principal.userId());
+                site.setUpdateTime(now);
+                siteMapper.updateById(site);
+            }
+
+            log.info("产品单独发布成功: workspaceId={}, siteId={}, productId={}, slug={}, versionNo={}, images={}",
+                    workspaceId, site.getId(), product.getId(), product.getSlug(), nextVersion, verifiedImages.size());
+
+            PublishProductResponse resp = new PublishProductResponse();
+            resp.setProductId(String.valueOf(product.getId()));
+            resp.setSiteId(String.valueOf(site.getId()));
+            resp.setSlug(product.getSlug());
+            resp.setTestDomain(site.getTestDomain());
+            resp.setPublicPath("/products/" + product.getSlug());
+            resp.setPublishedVersionNo(nextVersion);
+            resp.setPublishedTime(now);
+            return resp;
+        });
+    }
+
+    /**
+     * 按域名解析公开产品列表，严格从已发布快照读取，确保与详情版本一致且绝不暴露草稿产品（Q11、Q49）。
+     */
+    public PublicProductListResponse resolvePublicProducts(String rawHost) {
+        String host = normalizeHost(rawHost);
+        Site site = findActiveSiteByHost(host);
+
+        List<SiteProduct> publishedEntities = queryPublishedProducts(site.getId());
+        List<PublicProductListResponse.ProductItem> items = publishedEntities.stream()
+                .map(this::toPublicListItem)
+                .filter(item -> item != null)
+                .toList();
+
+        boolean productsPagePublished = isProductsPagePublished(site.getId());
+        if (items.isEmpty() && !productsPagePublished) {
+            throw BusinessException.notFound("当前站点尚未发布任何产品");
+        }
+
+        PublicProductListResponse resp = new PublicProductListResponse();
+        resp.setSiteId(String.valueOf(site.getId()));
+        resp.setSiteName(site.getName());
+        resp.setHost(host);
+        resp.setDefaultLanguage(site.getDefaultLanguage());
+        resp.setTimezone(site.getTimezone());
+        resp.setThemeConfigJson(site.getThemeConfigJson());
+        resp.setNavPages(buildPublicNavPages(site.getId(), !items.isEmpty()));
+        resp.setProducts(items);
+        return resp;
+    }
+
+    /**
+     * 按域名与产品 slug 解析单个已发布产品详情，严格从已发布快照读取，草稿产品返回 404（Q11、Q49）。
+     */
+    public PublicProductDetailResponse resolvePublicProductDetail(String rawHost, String rawSlug) {
+        String host = normalizeHost(rawHost);
+        String slug = rawSlug == null ? "" : rawSlug.trim();
+        if (slug.isEmpty()) {
+            throw BusinessException.notFound("产品不存在或尚未发布");
+        }
+        Site site = findActiveSiteByHost(host);
+
+        SiteProduct product = siteProductMapper.selectOne(
+                new LambdaQueryWrapper<SiteProduct>()
+                        .eq(SiteProduct::getSiteId, site.getId())
+                        .eq(SiteProduct::getSlug, slug)
+                        .eq(SiteProduct::getPublishStatus, STATUS_PUBLISHED)
+                        .last("LIMIT 1")
+        );
+        if (product == null || product.getPublishedSnapshotJson() == null) {
+            throw BusinessException.notFound("产品不存在或尚未发布");
+        }
+
+        PublishedProductSnapshot snapshot = readSnapshot(product.getPublishedSnapshotJson());
+        if (snapshot == null) {
+            throw BusinessException.notFound("产品发布快照无效");
+        }
+
+        List<PublicProductDetailResponse.PublicProductImage> images = snapshot.images() == null
+                ? List.of()
+                : snapshot.images().stream()
+                .map(img -> new PublicProductDetailResponse.PublicProductImage(
+                        img.assetId(),
+                        img.originalName(),
+                        buildPublicMediaUrl(img.assetId())
+                ))
+                .toList();
+
+        PublicProductDetailResponse resp = new PublicProductDetailResponse();
+        resp.setSiteId(String.valueOf(site.getId()));
+        resp.setSiteName(site.getName());
+        resp.setHost(host);
+        resp.setDefaultLanguage(site.getDefaultLanguage());
+        resp.setTimezone(site.getTimezone());
+        resp.setThemeConfigJson(site.getThemeConfigJson());
+        resp.setNavPages(buildPublicNavPages(site.getId(), true));
+        resp.setProductId(String.valueOf(product.getId()));
+        resp.setSlug(snapshot.slug());
+        resp.setName(snapshot.name());
+        resp.setModelNo(snapshot.modelNo() == null ? "" : snapshot.modelNo());
+        resp.setDescription(snapshot.description() == null ? "" : snapshot.description());
+        resp.setImages(images);
+        resp.setPublishedVersionNo(product.getPublishedVersionNo() == null ? 1 : product.getPublishedVersionNo());
+        resp.setLastPublishedTime(product.getLastPublishedTime());
+        return resp;
+    }
+
+    /**
+     * 按域名受控读取公开图片：仅放行属于该活跃站点已发布产品快照引用的图片，
+     * 绝不暴露未发布草稿产品（如产品 A）或未发布草稿版本的新增图片（Q11、Q48、Q49）。
+     */
+    public WorkspaceMediaService.LoadedMedia loadPublicProductMedia(String rawHost, Long assetId) {
+        String host = normalizeHost(rawHost);
+        Site site = findActiveSiteByHost(host);
+
+        MediaAsset asset = mediaAssetMapper.selectOne(
+                new LambdaQueryWrapper<MediaAsset>()
+                        .eq(MediaAsset::getId, assetId)
+                        .eq(MediaAsset::getWorkspaceId, site.getWorkspaceId())
+                        .last("LIMIT 1")
+        );
+        if (asset == null) {
+            throw BusinessException.notFound("图片不存在或未公开");
+        }
+
+        String targetAssetId = String.valueOf(assetId);
+        boolean referencedByPublishedProduct = queryPublishedProducts(site.getId()).stream()
+                .map(p -> readSnapshot(p.getPublishedSnapshotJson()))
+                .filter(s -> s != null && s.images() != null)
+                .anyMatch(s -> s.images().stream().anyMatch(img -> targetAssetId.equals(img.assetId())));
+
+        if (!referencedByPublishedProduct) {
+            throw BusinessException.notFound("图片尚未随产品发布");
+        }
+
+        Path path = resolveSafePath(asset.getStorageKey());
+        if (!Files.exists(path)) {
+            log.error("公开媒体底层文件缺失: siteId={}, assetId={}, storageKey={}",
+                    site.getId(), asset.getId(), asset.getStorageKey());
+            throw BusinessException.notFound("图片文件不存在");
+        }
+        try {
+            return new WorkspaceMediaService.LoadedMedia(asset, Files.readAllBytes(path));
+        } catch (IOException ex) {
+            log.error("读取公开媒体文件失败: siteId={}, assetId={}", site.getId(), asset.getId(), ex);
+            throw new IllegalStateException("读取图片失败", ex);
+        }
+    }
+
+    /**
+     * 查询指定站点已发布产品摘要（供公开页面渲染服务组装首页推荐产品与导航链接）。
+     */
+    public List<PublicProductListResponse.ProductItem> listPublishedProductItems(Long siteId) {
+        return queryPublishedProducts(siteId).stream()
+                .map(this::toPublicListItem)
+                .filter(item -> item != null)
+                .toList();
+    }
+
+    /**
+     * 组装站点公开导航：包含全部已发布页面；若存在已发布产品且导航中尚无 /products 则自动补充。
+     */
+    public List<PublicSitePageResponse.NavItem> buildPublicNavPages(Long siteId, boolean hasPublishedProducts) {
+        List<SitePage> publishedPages = sitePageMapper.selectList(
+                new LambdaQueryWrapper<SitePage>()
+                        .eq(SitePage::getSiteId, siteId)
+                        .eq(SitePage::getPublishStatus, STATUS_PUBLISHED)
+                        .orderByAsc(SitePage::getSortOrder)
+                        .orderByAsc(SitePage::getId)
+        );
+        Map<String, PublicSitePageResponse.NavItem> navMap = new LinkedHashMap<>();
+        for (SitePage item : publishedPages) {
+            String title = item.getPublishedTitle() != null ? item.getPublishedTitle() : item.getTitle();
+            navMap.putIfAbsent(item.getPath(), new PublicSitePageResponse.NavItem(title, item.getPath()));
+        }
+        if (hasPublishedProducts && !navMap.containsKey("/products")) {
+            navMap.put("/products", new PublicSitePageResponse.NavItem("Products", "/products"));
+        }
+        return new ArrayList<>(navMap.values());
+    }
+
+    public static String buildPublicMediaUrl(String assetId) {
+        return "/api/public/media/" + assetId;
+    }
+
+    private List<SiteProduct> queryPublishedProducts(Long siteId) {
+        return siteProductMapper.selectList(
+                new LambdaQueryWrapper<SiteProduct>()
+                        .eq(SiteProduct::getSiteId, siteId)
+                        .eq(SiteProduct::getPublishStatus, STATUS_PUBLISHED)
+                        .isNotNull(SiteProduct::getPublishedSnapshotJson)
+                        .orderByDesc(SiteProduct::getLastPublishedTime)
+                        .orderByDesc(SiteProduct::getId)
+        );
+    }
+
+    private boolean isProductsPagePublished(Long siteId) {
+        Long count = sitePageMapper.selectCount(
+                new LambdaQueryWrapper<SitePage>()
+                        .eq(SitePage::getSiteId, siteId)
+                        .eq(SitePage::getPath, "/products")
+                        .eq(SitePage::getPublishStatus, STATUS_PUBLISHED)
+        );
+        return count != null && count > 0;
+    }
+
+    private List<SnapshotImage> verifyDraftImagesForPublish(String draftImagesJson, Long workspaceId) {
+        if (draftImagesJson == null || draftImagesJson.isBlank()) {
+            return List.of();
+        }
+        List<SnapshotImage> rawImages;
+        try {
+            rawImages = objectMapper.readValue(draftImagesJson, new TypeReference<>() {});
+        } catch (JsonProcessingException ex) {
+            throw BusinessException.badRequest("产品草稿图片数据损坏，无法发布");
+        }
+        if (rawImages.isEmpty()) {
+            return List.of();
+        }
+        List<Long> assetIds = new ArrayList<>(rawImages.size());
+        for (SnapshotImage img : rawImages) {
+            try {
+                assetIds.add(Long.parseLong(img.assetId()));
+            } catch (NumberFormatException ex) {
+                throw BusinessException.badRequest("产品引用了非法的图片素材，无法发布");
+            }
+        }
+        List<MediaAsset> existingAssets = mediaAssetMapper.selectList(
+                new LambdaQueryWrapper<MediaAsset>()
+                        .eq(MediaAsset::getWorkspaceId, workspaceId)
+                        .in(MediaAsset::getId, assetIds)
+        );
+        Map<Long, MediaAsset> byId = existingAssets.stream()
+                .collect(Collectors.toMap(MediaAsset::getId, Function.identity()));
+
+        List<SnapshotImage> verified = new ArrayList<>(assetIds.size());
+        for (Long id : assetIds) {
+            MediaAsset asset = byId.get(id);
+            if (asset == null) {
+                throw BusinessException.badRequest("产品草稿引用的部分图片已失效或不存在，发布已中止，线上旧版未受影响");
+            }
+            Path filePath = resolveSafePath(asset.getStorageKey());
+            if (!Files.exists(filePath)) {
+                throw BusinessException.badRequest("产品草稿引用的图片文件缺失，发布已中止，线上旧版未受影响");
+            }
+            verified.add(new SnapshotImage(
+                    String.valueOf(asset.getId()),
+                    asset.getOriginalName(),
+                    asset.getContentType(),
+                    asset.getFileSizeBytes() == null ? 0L : asset.getFileSizeBytes()
+            ));
+        }
+        return verified;
+    }
+
+    private void markAssetsPublic(List<SnapshotImage> images, Long operatorId, LocalDateTime now) {
+        for (SnapshotImage img : images) {
+            MediaAsset update = new MediaAsset();
+            update.setId(Long.parseLong(img.assetId()));
+            update.setIsPublic(1);
+            update.setUpdateUserId(operatorId);
+            update.setUpdateTime(now);
+            mediaAssetMapper.updateById(update);
+        }
+    }
+
+    private PublicProductListResponse.ProductItem toPublicListItem(SiteProduct product) {
+        PublishedProductSnapshot snapshot = readSnapshot(product.getPublishedSnapshotJson());
+        if (snapshot == null) {
+            return null;
+        }
+        PublicProductListResponse.ProductItem item = new PublicProductListResponse.ProductItem();
+        item.setId(String.valueOf(product.getId()));
+        item.setSlug(snapshot.slug());
+        item.setName(snapshot.name());
+        item.setModelNo(snapshot.modelNo() == null ? "" : snapshot.modelNo());
+        item.setSummary(buildSummary(snapshot.description()));
+        List<SnapshotImage> imgs = snapshot.images() == null ? List.of() : snapshot.images();
+        item.setImageCount(imgs.size());
+        if (!imgs.isEmpty()) {
+            item.setCoverImageUrl(buildPublicMediaUrl(imgs.get(0).assetId()));
+        }
+        item.setPublishedVersionNo(product.getPublishedVersionNo() == null ? 1 : product.getPublishedVersionNo());
+        item.setLastPublishedTime(product.getLastPublishedTime());
+        return item;
+    }
+
+    private String buildSummary(String description) {
+        if (description == null || description.isBlank()) {
+            return "";
+        }
+        String compact = description.replaceAll("\\s+", " ").trim();
+        return compact.length() > 140 ? compact.substring(0, 140) + "..." : compact;
+    }
+
+    private Site findActiveSiteByHost(String host) {
+        if (host.isEmpty()) {
+            throw BusinessException.notFound("未指定有效的访问域名");
+        }
+        Site site = siteMapper.selectOne(
+                new LambdaQueryWrapper<Site>()
+                        .eq(Site::getTestDomain, host)
+                        .last("LIMIT 1")
+        );
+        if (site == null || !STATUS_ACTIVE.equals(site.getServiceStatus())) {
+            throw BusinessException.notFound("站点不存在或已暂停服务");
+        }
+        return site;
+    }
+
+    private Long requireWorkspaceId(AuthPrincipal principal) {
+        if (principal == null || principal.workspaceId() == null) {
+            throw BusinessException.forbidden("当前账号未绑定工作空间");
+        }
+        return principal.workspaceId();
+    }
+
+    private Site findOwnedSite(Long siteId, Long workspaceId) {
+        Site site = siteMapper.selectOne(
+                new LambdaQueryWrapper<Site>()
+                        .eq(Site::getId, siteId)
+                        .eq(Site::getWorkspaceId, workspaceId)
+                        .last("LIMIT 1")
+        );
+        if (site == null) {
+            throw BusinessException.notFound("站点不存在或无权访问");
+        }
+        return site;
+    }
+
+    private String normalizeHost(String rawHost) {
+        if (rawHost == null) {
+            return "";
+        }
+        String trimmed = rawHost.trim().toLowerCase(Locale.ROOT);
+        int commaIdx = trimmed.indexOf(',');
+        if (commaIdx >= 0) {
+            trimmed = trimmed.substring(0, commaIdx).trim();
+        }
+        int colonIdx = trimmed.indexOf(':');
+        if (colonIdx >= 0) {
+            trimmed = trimmed.substring(0, colonIdx).trim();
+        }
+        return trimmed;
+    }
+
+    private Path resolveSafePath(String storageKey) {
+        Path root = Paths.get(cjProperties.getStorage().getLocalDir()).toAbsolutePath().normalize();
+        Path resolved = root.resolve(storageKey).normalize();
+        if (!resolved.startsWith(root)) {
+            throw BusinessException.badRequest("非法的存储路径");
+        }
+        return resolved;
+    }
+
+    private String writeJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("序列化发布快照失败", ex);
+        }
+    }
+
+    private PublishedProductSnapshot readSnapshot(String rawJson) {
+        if (rawJson == null || rawJson.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(rawJson, PublishedProductSnapshot.class);
+        } catch (JsonProcessingException ex) {
+            return null;
+        }
+    }
+
+    private record SnapshotImage(
+            String assetId,
+            String originalName,
+            String contentType,
+            long fileSizeBytes
+    ) {
+    }
+
+    private record PublishedProductSnapshot(
+            String slug,
+            String name,
+            String modelNo,
+            String description,
+            List<SnapshotImage> images
+    ) {
+    }
+}

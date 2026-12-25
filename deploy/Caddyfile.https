@@ -1,0 +1,46 @@
+# 受控域名 HTTPS 部署模板（Q49、Q51、Q58）
+# 使用方式：在 deploy/.env 中设置 CADDYFILE_PATH=./Caddyfile.https，并配置
+# ADMIN_SITE_ADDRESS=admin.example.com、WORKSPACE_SITE_ADDRESS=app.example.com、
+# CJ_TEST_DOMAIN_SUFFIX=preview.example.com，同时将 *.preview.example.com 泛解析至本机。
+# Caddy 会通过 /api/public/tls/verify 校验测试子域名归属后自动签发 HTTPS 证书。
+
+{
+	on_demand_tls {
+		ask http://backend:8080/api/public/tls/verify
+	}
+}
+
+{$ADMIN_SITE_ADDRESS} {
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	handle {
+		reverse_proxy admin:80
+	}
+}
+
+{$WORKSPACE_SITE_ADDRESS} {
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	handle {
+		reverse_proxy workspace:80
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	handle /api/* {
+		reverse_proxy backend:8080 {
+			header_up X-Forwarded-Host {host}
+		}
+	}
+	handle {
+		reverse_proxy website:3000 {
+			header_up Host {host}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+}

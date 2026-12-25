@@ -97,9 +97,197 @@ export interface SitePageSummary {
   path: string;
   home: boolean;
   publishStatus: 'DRAFT' | 'PUBLISHED';
+  publishedVersionNo: number;
   draftBlockCount: number;
   sortOrder: number;
+  lastPublishedTime: string | null;
   updateTime: string;
+}
+
+export interface SitePageDraftResponse {
+  id: string;
+  siteId: string;
+  siteName: string;
+  testDomain: string;
+  themeConfigJson: string;
+  pageKey: string;
+  title: string;
+  publishedTitle: string | null;
+  path: string;
+  home: boolean;
+  publishStatus: 'DRAFT' | 'PUBLISHED';
+  publishedVersionNo: number;
+  draftBlocksJson: string;
+  lastPublishedTime: string | null;
+  updateTime: string;
+}
+
+export interface UpdateSitePageDraftRequest {
+  title: string;
+  draftBlocksJson: string;
+}
+
+export interface PublishPageResponse {
+  pageId: string;
+  siteId: string;
+  path: string;
+  testDomain: string;
+  publishedVersionNo: number;
+  publishedTime: string;
+}
+
+export interface PublicNavItem {
+  title: string;
+  path: string;
+}
+
+export interface PublicSitePageResponse {
+  siteId: string;
+  siteName: string;
+  host: string;
+  defaultLanguage: string;
+  timezone: string;
+  themeConfigJson: string;
+  pageKey: string;
+  title: string;
+  path: string;
+  publishedVersionNo: number;
+  blocksJson: string;
+  lastPublishedTime: string | null;
+  navPages: PublicNavItem[];
+  featuredProducts?: PublicProductSummaryItem[];
+}
+
+export interface PublishProductResponse {
+  productId: string;
+  siteId: string;
+  slug: string;
+  testDomain: string;
+  publicPath: string;
+  publishedVersionNo: number;
+  publishedTime: string;
+}
+
+export interface PublicProductSummaryItem {
+  id: string;
+  slug: string;
+  name: string;
+  modelNo: string;
+  summary: string;
+  coverImageUrl: string | null;
+  imageCount: number;
+  publishedVersionNo: number;
+  lastPublishedTime: string | null;
+}
+
+export interface PublicProductListResponse {
+  siteId: string;
+  siteName: string;
+  host: string;
+  defaultLanguage: string;
+  timezone: string;
+  themeConfigJson: string;
+  navPages: PublicNavItem[];
+  products: PublicProductSummaryItem[];
+}
+
+export interface PublicProductImageItem {
+  assetId: string;
+  originalName: string;
+  url: string;
+}
+
+export interface PublicProductDetailResponse {
+  siteId: string;
+  siteName: string;
+  host: string;
+  defaultLanguage: string;
+  timezone: string;
+  themeConfigJson: string;
+  navPages: PublicNavItem[];
+  productId: string;
+  slug: string;
+  name: string;
+  modelNo: string;
+  description: string;
+  images: PublicProductImageItem[];
+  publishedVersionNo: number;
+  lastPublishedTime: string | null;
+}
+
+export interface SiteThemeConfig {
+  primaryColor: string;
+  accentColor: string;
+  fontFamily: string;
+  surfaceColor: string;
+}
+
+export interface PageBlock {
+  id: string;
+  type: string;
+  props?: Record<string, unknown>;
+}
+
+export interface MediaAssetResponse {
+  id: string;
+  siteId: string | null;
+  originalName: string;
+  contentType: string;
+  fileSizeBytes: number;
+  contentPath: string;
+  createTime: string;
+}
+
+export interface ProductImageItem {
+  assetId: string;
+  originalName: string;
+  contentType: string;
+  fileSizeBytes: number;
+  contentPath: string;
+}
+
+export interface ProductSummaryResponse {
+  id: string;
+  siteId: string;
+  slug: string;
+  name: string;
+  modelNo: string;
+  coverImageAssetId: string | null;
+  coverImageContentPath: string | null;
+  imageCount: number;
+  publishStatus: 'DRAFT' | 'PUBLISHED';
+  publishedVersionNo: number;
+  version: number;
+  updateTime: string;
+}
+
+export interface ProductDetailResponse {
+  id: string;
+  siteId: string;
+  siteName: string;
+  testDomain: string;
+  themeConfigJson: string;
+  slug: string;
+  name: string;
+  modelNo: string;
+  description: string;
+  images: ProductImageItem[];
+  publishStatus: 'DRAFT' | 'PUBLISHED';
+  publishedVersionNo: number;
+  version: number;
+  newlyCreated: boolean;
+  lastPublishedTime: string | null;
+  createTime: string;
+  updateTime: string;
+}
+
+export interface SaveProductDraftRequest {
+  name: string;
+  modelNo?: string;
+  description?: string;
+  imageAssetIds?: string[];
+  requestKey?: string;
+  expectedVersion?: number;
 }
 
 export interface SiteDetailResponse {
@@ -172,6 +360,39 @@ export async function apiRequest<T>(
   return payload;
 }
 
+export async function apiUpload<T>(
+  path: string,
+  formData: FormData,
+  options: {
+    token?: string | null;
+    baseUrl?: string;
+    signal?: AbortSignal;
+  } = {}
+): Promise<ApiResponse<T>> {
+  const { token, baseUrl = '', signal } = options;
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers,
+    body: formData,
+    signal,
+  });
+
+  const payload = (await response.json().catch(() => null)) as ApiResponse<T> | null;
+  if (!response.ok || !payload || payload.code !== 0) {
+    throw new ApiError(
+      payload?.message || `上传失败 (${response.status})`,
+      response.status,
+      payload?.code ?? response.status
+    );
+  }
+  return payload;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -184,10 +405,74 @@ export function formatBytes(bytes: number): string {
   return `${Number.isInteger(value) ? value : value.toFixed(1)} ${units[idx]}`;
 }
 
-export function formatUtcTime(value: string): string {
+export function formatUtcTime(value: string | null | undefined): string {
   if (!value) return '-';
   const normalized = value.endsWith('Z') ? value : `${value}Z`;
   const date = new Date(normalized);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString('zh-CN', { hour12: false });
+}
+
+export const DEFAULT_SITE_THEME: SiteThemeConfig = {
+  primaryColor: '#1d4ed8',
+  accentColor: '#0f172a',
+  fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+  surfaceColor: '#ffffff',
+};
+
+export function parseThemeConfig(rawJson: string | null | undefined): SiteThemeConfig {
+  if (!rawJson) return { ...DEFAULT_SITE_THEME };
+  try {
+    const parsed = JSON.parse(rawJson) as Partial<SiteThemeConfig>;
+    return {
+      primaryColor: typeof parsed.primaryColor === 'string' && parsed.primaryColor ? parsed.primaryColor : DEFAULT_SITE_THEME.primaryColor,
+      accentColor: typeof parsed.accentColor === 'string' && parsed.accentColor ? parsed.accentColor : DEFAULT_SITE_THEME.accentColor,
+      fontFamily: typeof parsed.fontFamily === 'string' && parsed.fontFamily ? parsed.fontFamily : DEFAULT_SITE_THEME.fontFamily,
+      surfaceColor: typeof parsed.surfaceColor === 'string' && parsed.surfaceColor ? parsed.surfaceColor : DEFAULT_SITE_THEME.surfaceColor,
+    };
+  } catch {
+    return { ...DEFAULT_SITE_THEME };
+  }
+}
+
+export function parseBlocksJson(rawJson: string | null | undefined): PageBlock[] {
+  if (!rawJson) return [];
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is PageBlock => Boolean(item && typeof item === 'object' && typeof item.id === 'string' && typeof item.type === 'string'))
+      .map((item) => ({
+        id: item.id,
+        type: item.type,
+        props: item.props && typeof item.props === 'object' && !Array.isArray(item.props) ? (item.props as Record<string, unknown>) : {},
+      }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 过滤不安全的链接协议（禁止 javascript: 等可执行协议，遵循 Q44）。
+ */
+export function sanitizeHref(rawHref: unknown, fallback = '#'): string {
+  if (typeof rawHref !== 'string') return fallback;
+  const trimmed = rawHref.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('/') || trimmed.startsWith('#')) {
+    return trimmed;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('https://') || lower.startsWith('http://') || lower.startsWith('mailto:') || lower.startsWith('tel:')) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+/**
+ * 拼接站点测试域名的访问地址，默认采用 HTTPS（Q58、Q51）。
+ */
+export function buildSitePublicUrl(testDomain: string, path = '/', protocol: 'https' | 'http' = 'https'): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${protocol}://${testDomain}${normalizedPath === '/' ? '' : normalizedPath}`;
 }

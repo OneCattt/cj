@@ -60,7 +60,8 @@ public class SecurityConfig {
                                 "/api/health",
                                 "/actuator/health",
                                 "/api/platform/auth/login",
-                                "/api/workspace/auth/login"
+                                "/api/workspace/auth/login",
+                                "/api/public/**"
                         ).permitAll()
                         .requestMatchers("/api/platform/**").hasRole(AuthPrincipal.ROLE_PLATFORM_ADMIN)
                         .requestMatchers("/api/workspace/**").hasRole(AuthPrincipal.ROLE_ENTERPRISE_USER)

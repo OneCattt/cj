@@ -64,11 +64,17 @@ public class SiteDetailResponse {
         /** 页面发布状态，枚举值：DRAFT（未发布）、PUBLISHED（已发布） */
         private String publishStatus;
 
+        /** 当前线上发布版本号，0 表示尚未发布 */
+        private int publishedVersionNo;
+
         /** 草稿包含的区块数量，单位：个 */
         private int draftBlockCount;
 
         /** 页面展示排序 */
         private int sortOrder;
+
+        /** 最近一次发布时间（UTC），未发布时为空 */
+        private LocalDateTime lastPublishedTime;
 
         /** 最近修改时间（UTC） */
         private LocalDateTime updateTime;
@@ -121,6 +127,14 @@ public class SiteDetailResponse {
             this.publishStatus = publishStatus;
         }
 
+        public int getPublishedVersionNo() {
+            return publishedVersionNo;
+        }
+
+        public void setPublishedVersionNo(int publishedVersionNo) {
+            this.publishedVersionNo = publishedVersionNo;
+        }
+
         public int getDraftBlockCount() {
             return draftBlockCount;
         }
@@ -135,6 +149,14 @@ public class SiteDetailResponse {
 
         public void setSortOrder(int sortOrder) {
             this.sortOrder = sortOrder;
+        }
+
+        public LocalDateTime getLastPublishedTime() {
+            return lastPublishedTime;
+        }
+
+        public void setLastPublishedTime(LocalDateTime lastPublishedTime) {
+            this.lastPublishedTime = lastPublishedTime;
         }
 
         public LocalDateTime getUpdateTime() {

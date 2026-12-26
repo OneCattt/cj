@@ -629,8 +629,8 @@ export default function App() {
           </div>
         </div>
       )}
-      <header className="bg-white border-b border-slate-200">
-        <div className="mx-auto max-w-6xl px-6 h-14 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
+        <div className="px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -677,7 +677,182 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-6 py-8 space-y-6">
+      <div className="flex min-h-[calc(100vh-3.5rem)]">
+        {/* 左侧主菜单栏（编辑 Puck 全屏画布时自动收起以释放最大空间） */}
+        {!editingPageId && dashboard && (
+          <aside className="hidden md:flex md:w-56 shrink-0 flex-col bg-white border-r border-slate-200 px-3 py-4 gap-5">
+            {activeSiteId && siteDetail ? (
+              <>
+                <div className="space-y-2 pb-3 border-b border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => selectSite(null)}
+                    className="w-full text-left rounded-lg px-2.5 py-1.5 text-xs font-medium text-blue-600 hover:bg-blue-50 cursor-pointer"
+                  >
+                    ← 返回工作空间
+                  </button>
+                  <div className="px-2.5 text-sm font-semibold text-slate-900 truncate" title={siteDetail.site.name}>
+                    {siteDetail.site.name}
+                  </div>
+                </div>
+
+                {(
+                  [
+                    {
+                      group: '页面与建站',
+                      items: [
+                        ['pages', `站点页面（${siteDetail.pages.length}）`],
+                        ['aiWizard', 'AI 建站与配图'],
+                        ['themes', '主题与重定向'],
+                        ['release', '整站发布与公共区块'],
+                      ],
+                    },
+                    {
+                      group: '内容与询盘',
+                      items: [
+                        ['products', '产品管理'],
+                        ['articles', '文章管理'],
+                        ['forms', '联系表单'],
+                        ['inquiries', '站点询盘'],
+                      ],
+                    },
+                    {
+                      group: '增长与设置',
+                      items: [
+                        ['languages', '多语言翻译'],
+                        ['domainsSeo', '域名与SEO'],
+                        ['analytics', '访问分析'],
+                        ['brand', '品牌与联系'],
+                      ],
+                    },
+                  ] as const
+                ).map((section) => (
+                  <div key={section.group} className="space-y-1">
+                    <div className="px-2.5 text-[11px] font-medium text-slate-400">{section.group}</div>
+                    {section.items.map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setSiteSectionTab(key)}
+                        className={`w-full text-left rounded-lg px-3 py-2 text-sm transition-colors cursor-pointer ${
+                          siteSectionTab === key
+                            ? 'bg-blue-50 text-blue-700 font-medium'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <div className="px-2.5 pb-1 text-[11px] font-medium text-slate-400">工作空间</div>
+                  {(
+                    [
+                      ['overview', '工作空间总览'],
+                      ['credits', '积分对账'],
+                      ['conversion', '转化看板'],
+                      ['media', '共享素材库'],
+                      ['inquiries', '我的询盘'],
+                      ['notifications', '通知与提醒'],
+                      ['recycleBin', `回收站（${recycledSites.length}）`],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setWorkspaceTab(key)}
+                      className={`w-full text-left rounded-lg px-3 py-2 text-sm transition-colors cursor-pointer ${
+                        workspaceTab === key
+                          ? 'bg-blue-50 text-blue-700 font-medium'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {dashboard.sites.length > 0 && (
+                  <div className="space-y-1 pt-3 border-t border-slate-100">
+                    <div className="px-2.5 pb-1 text-[11px] font-medium text-slate-400">我的站点</div>
+                    {dashboard.sites.map((site) => (
+                      <button
+                        key={site.id}
+                        type="button"
+                        onClick={() => selectSite(site.id)}
+                        className="w-full text-left rounded-lg px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 truncate cursor-pointer"
+                        title={site.name}
+                      >
+                        {site.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </aside>
+        )}
+
+        <main className={`flex-1 min-w-0 px-6 py-6 space-y-6 ${editingPageId ? '' : 'max-w-6xl'}`}>
+          {/* 窄屏移动端快捷切换条 */}
+          {!editingPageId && dashboard && (
+            <div className="flex md:hidden flex-wrap gap-1.5 pb-2 border-b border-slate-200">
+              {activeSiteId && siteDetail
+                ? (
+                    [
+                      ['pages', '页面'],
+                      ['aiWizard', 'AI建站'],
+                      ['languages', '多语言'],
+                      ['domainsSeo', '域名SEO'],
+                      ['analytics', '分析'],
+                      ['release', '发布'],
+                      ['themes', '主题'],
+                      ['products', '产品'],
+                      ['articles', '文章'],
+                      ['forms', '表单'],
+                      ['inquiries', '询盘'],
+                      ['brand', '品牌'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSiteSectionTab(key)}
+                      className={`rounded-md px-2.5 py-1 text-xs cursor-pointer ${
+                        siteSectionTab === key ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))
+                : (
+                    [
+                      ['overview', '总览'],
+                      ['credits', '积分'],
+                      ['conversion', '转化'],
+                      ['media', '素材'],
+                      ['inquiries', '询盘'],
+                      ['notifications', '通知'],
+                      ['recycleBin', `回收站(${recycledSites.length})`],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setWorkspaceTab(key)}
+                      className={`rounded-md px-2.5 py-1 text-xs cursor-pointer ${
+                        workspaceTab === key ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+            </div>
+          )}
         {loadError && (
           <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 flex items-center justify-between">
             <span>{loadError}</span>
@@ -811,141 +986,6 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                </div>
-
-                <div className="flex items-center gap-2 border-b border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('pages')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'pages'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    站点页面（{siteDetail.pages.length}）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('aiWizard')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'aiWizard'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    AI 建站与配图
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('languages')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'languages'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    多语言翻译
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('domainsSeo')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'domainsSeo'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    域名与SEO
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('analytics')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'analytics'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    访问分析
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('release')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'release'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    整站发布与公共区块
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('themes')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'themes'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    主题与重定向
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('products')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'products'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    产品管理
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('articles')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'articles'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    文章管理
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('forms')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'forms'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    联系表单
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('inquiries')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'inquiries'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    站点询盘
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSiteSectionTab('brand')}
-                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                      siteSectionTab === 'brand'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    品牌与联系
-                  </button>
                 </div>
 
                 {siteSectionTab === 'aiWizard' && token ? (
@@ -1254,86 +1294,6 @@ export default function App() {
           </section>
         ) : dashboard ? (
           <>
-            <div className="flex items-center gap-2 border-b border-slate-200">
-              <button
-                type="button"
-                onClick={() => setWorkspaceTab('overview')}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                  workspaceTab === 'overview'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                工作空间总览
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceTab('credits')}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                  workspaceTab === 'credits'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                积分对账
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceTab('conversion')}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                  workspaceTab === 'conversion'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                转化看板
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceTab('media')}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                  workspaceTab === 'media'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                共享素材库
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceTab('inquiries')}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                  workspaceTab === 'inquiries'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                我的询盘
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceTab('notifications')}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                  workspaceTab === 'notifications'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                通知与提醒
-              </button>
-              <button
-                type="button"
-                onClick={() => setWorkspaceTab('recycleBin')}
-                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                  workspaceTab === 'recycleBin'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                回收站（{recycledSites.length}）
-              </button>
-            </div>
-
             {workspaceTab === 'conversion' && token ? (
               <WorkspaceConversionPanel
                 token={token}
@@ -1655,7 +1615,8 @@ export default function App() {
             )}
           </>
         ) : null}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

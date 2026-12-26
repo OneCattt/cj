@@ -578,8 +578,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      <header className="bg-white border-b border-slate-200">
-        <div className="mx-auto max-w-6xl px-6 h-14 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
+        <div className="px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             {safeBrandLogo && (
               <img src={safeBrandLogo} alt={platformBrand.platformName} className="h-6 w-auto object-contain" />
@@ -601,34 +601,81 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-6 py-6 space-y-6">
-        {/* 主导航标签 */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
+      <div className="flex min-h-[calc(100vh-3.5rem)]">
+        {/* 左侧主菜单栏 */}
+        <aside className="hidden md:flex md:w-56 shrink-0 flex-col bg-white border-r border-slate-200 px-3 py-4 gap-5">
           {(
             [
-              ['enterprises', `外贸企业与开户（${enterprises.length}）`],
-              ['sites', '全平台站点'],
-              ['templates', '建站模板'],
-              ['aiChannels', 'AI 模型与成本'],
-              ['brand', '平台品牌设置'],
-              ['audit', '操作审计日志'],
-              ['impersonation', '代运营记录'],
+              {
+                group: '企业与站点',
+                items: [
+                  ['enterprises', `外贸企业与开户（${enterprises.length}）`],
+                  ['sites', '全平台站点'],
+                  ['templates', '建站模板'],
+                ],
+              },
+              {
+                group: 'AI 与配置',
+                items: [
+                  ['aiChannels', 'AI 模型与成本'],
+                  ['brand', '平台品牌设置'],
+                ],
+              },
+              {
+                group: '治理与审计',
+                items: [
+                  ['audit', '操作审计日志'],
+                  ['impersonation', '代运营记录'],
+                ],
+              },
             ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setActiveTab(key)}
-              className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
-                activeTab === key
-                  ? 'border-indigo-600 text-indigo-600'
-                  : 'border-transparent text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {label}
-            </button>
+          ).map((section) => (
+            <div key={section.group} className="space-y-1">
+              <div className="px-2.5 text-[11px] font-medium text-slate-400">{section.group}</div>
+              {section.items.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActiveTab(key)}
+                  className={`w-full text-left rounded-lg px-3 py-2 text-sm transition-colors cursor-pointer ${
+                    activeTab === key
+                      ? 'bg-indigo-50 text-indigo-700 font-medium'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           ))}
-        </div>
+        </aside>
+
+        <main className="flex-1 min-w-0 max-w-6xl px-6 py-6 space-y-6">
+          {/* 窄屏移动端快捷切换条 */}
+          <div className="flex md:hidden flex-wrap gap-1.5 pb-2 border-b border-slate-200">
+            {(
+              [
+                ['enterprises', `企业(${enterprises.length})`],
+                ['sites', '站点'],
+                ['templates', '模板'],
+                ['aiChannels', 'AI模型'],
+                ['brand', '品牌'],
+                ['audit', '审计'],
+                ['impersonation', '代运营'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveTab(key)}
+                className={`rounded-md px-2.5 py-1 text-xs cursor-pointer ${
+                  activeTab === key ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-700'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
         {actionFeedback && (
           <div
@@ -1253,7 +1300,8 @@ export default function App() {
             )}
           </section>
         )}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

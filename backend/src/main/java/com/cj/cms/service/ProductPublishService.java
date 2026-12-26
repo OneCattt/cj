@@ -74,6 +74,7 @@ public class ProductPublishService implements ApplicationRunner {
     private final WorkspaceMediaService workspaceMediaService;
     private final PublicMediaRefIndexService publicMediaRefIndexService;
     private final MediaStorageGateway mediaStorageGateway;
+    private final SiteCacheRevalidationService siteCacheRevalidationService;
     private final SystemAuditLogService auditLogService;
     private final CjProperties cjProperties;
     private final TransactionTemplate transactionTemplate;
@@ -91,6 +92,7 @@ public class ProductPublishService implements ApplicationRunner {
             WorkspaceMediaService workspaceMediaService,
             PublicMediaRefIndexService publicMediaRefIndexService,
             MediaStorageGateway mediaStorageGateway,
+            SiteCacheRevalidationService siteCacheRevalidationService,
             SystemAuditLogService auditLogService,
             CjProperties cjProperties,
             TransactionTemplate transactionTemplate,
@@ -107,6 +109,7 @@ public class ProductPublishService implements ApplicationRunner {
         this.workspaceMediaService = workspaceMediaService;
         this.publicMediaRefIndexService = publicMediaRefIndexService;
         this.mediaStorageGateway = mediaStorageGateway;
+        this.siteCacheRevalidationService = siteCacheRevalidationService;
         this.auditLogService = auditLogService;
         this.cjProperties = cjProperties;
         this.transactionTemplate = transactionTemplate;
@@ -216,6 +219,10 @@ public class ProductPublishService implements ApplicationRunner {
             resp.setPublicPath("/products/" + product.getSlug());
             resp.setPublishedVersionNo(nextVersion);
             resp.setPublishedTime(now);
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "PRODUCT_PUBLISH",
+                    List.of("/products/" + product.getSlug(), "/products", "/")
+            );
             return resp;
         });
     }

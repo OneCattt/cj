@@ -87,6 +87,7 @@ public class SiteMultilingualService {
     private final WorkspaceCreditService creditService;
     private final PlatformAiChannelService channelService;
     private final WorkspaceNotificationService notificationService;
+    private final SiteCacheRevalidationService siteCacheRevalidationService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
@@ -101,6 +102,7 @@ public class SiteMultilingualService {
             WorkspaceCreditService creditService,
             PlatformAiChannelService channelService,
             WorkspaceNotificationService notificationService,
+            SiteCacheRevalidationService siteCacheRevalidationService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
     ) {
@@ -114,6 +116,7 @@ public class SiteMultilingualService {
         this.creditService = creditService;
         this.channelService = channelService;
         this.notificationService = notificationService;
+        this.siteCacheRevalidationService = siteCacheRevalidationService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
     }
@@ -499,6 +502,7 @@ public class SiteMultilingualService {
                 entity.setUpdateTime(now);
                 translationMapper.updateById(entity);
             }
+            siteCacheRevalidationService.bumpSiteCacheEpoch(workspaceId, site.getId(), "TRANSLATION_SAVED", List.of(page.getPath(), "/"));
             return entity;
         });
 

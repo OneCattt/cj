@@ -90,6 +90,12 @@ public class Site {
     /** 建站幂等请求键，可为空；非空时在工作空间内逻辑未删除范围唯一 */
     private String createRequestKey;
 
+    /** 站点已发布内容缓存版本号，每次发布/回退/停服/域名变更原子递增（Issue #79） */
+    private Long cacheEpoch;
+
+    /** 是否启用访客站静态缓存，0：按站降级动态渲染，1：启用（Issue #79） */
+    private Integer staticCacheEnabled;
+
     /** 修改用户 ID，默认 0 */
     private Long updateUserId;
 
@@ -349,5 +355,21 @@ public class Site {
 
     public void setIsDeleted(Integer isDeleted) {
         this.isDeleted = isDeleted;
+    }
+
+    public Long getCacheEpoch() {
+        return cacheEpoch;
+    }
+
+    public void setCacheEpoch(Long cacheEpoch) {
+        this.cacheEpoch = cacheEpoch;
+    }
+
+    public Integer getStaticCacheEnabled() {
+        return staticCacheEnabled;
+    }
+
+    public void setStaticCacheEnabled(Integer staticCacheEnabled) {
+        this.staticCacheEnabled = staticCacheEnabled;
     }
 }

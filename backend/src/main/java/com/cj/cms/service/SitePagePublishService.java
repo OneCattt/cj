@@ -61,6 +61,7 @@ public class SitePagePublishService {
     private final WorkspaceArticleService workspaceArticleService;
     private final SiteFormService siteFormService;
     private final SiteSharedBlockService siteSharedBlockService;
+    private final SiteCacheRevalidationService siteCacheRevalidationService;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -75,6 +76,7 @@ public class SitePagePublishService {
             WorkspaceArticleService workspaceArticleService,
             SiteFormService siteFormService,
             SiteSharedBlockService siteSharedBlockService,
+            SiteCacheRevalidationService siteCacheRevalidationService,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -88,6 +90,7 @@ public class SitePagePublishService {
         this.workspaceArticleService = workspaceArticleService;
         this.siteFormService = siteFormService;
         this.siteSharedBlockService = siteSharedBlockService;
+        this.siteCacheRevalidationService = siteCacheRevalidationService;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -357,6 +360,9 @@ public class SitePagePublishService {
             response.setTestDomain(site.getTestDomain());
             response.setPublishedVersionNo(nextVersion);
             response.setPublishedTime(now);
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "PAGE_PUBLISH", List.of(page.getPath(), "/")
+            );
             return response;
         });
     }

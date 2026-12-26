@@ -51,6 +51,7 @@ public class SiteDomainSeoGtmService {
     private final SiteArticleMapper siteArticleMapper;
     private final SitePagePublishService sitePagePublishService;
     private final MediaStorageGateway mediaStorageGateway;
+    private final SiteCacheRevalidationService siteCacheRevalidationService;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -64,6 +65,7 @@ public class SiteDomainSeoGtmService {
             SiteArticleMapper siteArticleMapper,
             SitePagePublishService sitePagePublishService,
             MediaStorageGateway mediaStorageGateway,
+            SiteCacheRevalidationService siteCacheRevalidationService,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -76,6 +78,7 @@ public class SiteDomainSeoGtmService {
         this.siteArticleMapper = siteArticleMapper;
         this.sitePagePublishService = sitePagePublishService;
         this.mediaStorageGateway = mediaStorageGateway;
+        this.siteCacheRevalidationService = siteCacheRevalidationService;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -182,6 +185,7 @@ public class SiteDomainSeoGtmService {
             entity.setUpdateUserId(principal.userId());
             entity.setUpdateTime(now);
             domainMapper.updateById(entity);
+            siteCacheRevalidationService.bumpSiteCacheEpoch(workspaceId, site.getId(), "DOMAIN_VERIFIED", List.of("/"));
             return toDomainMap(entity);
         });
     }
@@ -218,6 +222,7 @@ public class SiteDomainSeoGtmService {
                 d.setUpdateTime(now);
                 domainMapper.updateById(d);
             }
+            siteCacheRevalidationService.bumpSiteCacheEpoch(workspaceId, site.getId(), "PRIMARY_DOMAIN_SWITCH", List.of("/"));
             return toDomainMap(domainMapper.selectById(target.getId()));
         });
     }
@@ -237,6 +242,7 @@ public class SiteDomainSeoGtmService {
             // MyBatis-Plus @TableLogic 逻辑删除（is_deleted=1）
             domainMapper.deleteById(target.getId());
             mediaStorageGateway.revokeAllPublishedDisplayForSite(workspaceId, site.getId());
+            siteCacheRevalidationService.bumpSiteCacheEpoch(workspaceId, site.getId(), "DOMAIN_UNBIND", List.of("/"));
             log.info("解绑站点自定义域名: workspaceId={}, siteId={}, domain={}", workspaceId, site.getId(), target.getDomainName());
         });
     }

@@ -14,6 +14,7 @@ import com.cj.cms.dto.SubmitInquiryResponse;
 import com.cj.cms.service.BrandSettingsService;
 import com.cj.cms.service.ProductPublishService;
 import com.cj.cms.service.SiteAnalyticsService;
+import com.cj.cms.service.SiteCacheRevalidationService;
 import com.cj.cms.service.SiteDomainSeoGtmService;
 import com.cj.cms.service.SiteFormService;
 import com.cj.cms.service.SiteInquiryService;
@@ -54,6 +55,7 @@ public class PublicSiteController {
     private final SiteMultilingualService siteMultilingualService;
     private final SiteDomainSeoGtmService siteDomainSeoGtmService;
     private final SiteAnalyticsService siteAnalyticsService;
+    private final SiteCacheRevalidationService siteCacheRevalidationService;
 
     public PublicSiteController(
             SitePagePublishService sitePagePublishService,
@@ -65,7 +67,8 @@ public class PublicSiteController {
             SiteThemeAndRedirectService themeAndRedirectService,
             SiteMultilingualService siteMultilingualService,
             SiteDomainSeoGtmService siteDomainSeoGtmService,
-            SiteAnalyticsService siteAnalyticsService
+            SiteAnalyticsService siteAnalyticsService,
+            SiteCacheRevalidationService siteCacheRevalidationService
     ) {
         this.sitePagePublishService = sitePagePublishService;
         this.productPublishService = productPublishService;
@@ -77,6 +80,22 @@ public class PublicSiteController {
         this.siteMultilingualService = siteMultilingualService;
         this.siteDomainSeoGtmService = siteDomainSeoGtmService;
         this.siteAnalyticsService = siteAnalyticsService;
+        this.siteCacheRevalidationService = siteCacheRevalidationService;
+    }
+
+    /**
+     * #79：访客站轻量站点状态与缓存版本号元信息（先校验域名归属、主域跳转与可用状态再读取对应 epoch 的缓存）。
+     */
+    @GetMapping("/site-meta")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> getPublicSiteMeta(
+            @RequestParam(name = "host", required = false) String host,
+            HttpServletRequest request
+    ) {
+        String effectiveHost = resolveEffectiveHost(host, request);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                .body(ApiResponse.ok(siteCacheRevalidationService.resolvePublicSiteMeta(effectiveHost)));
     }
 
     /**

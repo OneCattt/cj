@@ -4,8 +4,7 @@ import { parseSiteBrandConfig, parseThemeConfig } from '@cj/shared';
 import { PublicSiteShell } from '../components/PublicSiteShell';
 import { fetchPublicArticles, resolveRequestHost } from '../lib/public-site';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+// #79：先实时校验 site-meta，再按 siteId + cacheEpoch 受控缓存已发布文章列表
 
 interface ArticlesPageProps {
   searchParams: Promise<{ category?: string; tag?: string; page?: string }>;

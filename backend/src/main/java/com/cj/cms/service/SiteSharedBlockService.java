@@ -49,6 +49,7 @@ public class SiteSharedBlockService {
     private final SitePageMapper pageMapper;
     private final SiteSharedBlockMapper sharedBlockMapper;
     private final SitePageSharedOverrideMapper overrideMapper;
+    private final SiteCacheRevalidationService siteCacheRevalidationService;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -58,6 +59,7 @@ public class SiteSharedBlockService {
             SitePageMapper pageMapper,
             SiteSharedBlockMapper sharedBlockMapper,
             SitePageSharedOverrideMapper overrideMapper,
+            SiteCacheRevalidationService siteCacheRevalidationService,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -66,6 +68,7 @@ public class SiteSharedBlockService {
         this.pageMapper = pageMapper;
         this.sharedBlockMapper = sharedBlockMapper;
         this.overrideMapper = overrideMapper;
+        this.siteCacheRevalidationService = siteCacheRevalidationService;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -167,6 +170,9 @@ public class SiteSharedBlockService {
             auditLogService.recordIfImpersonating(
                     principal, "SHARED_BLOCK_PUBLISH", site.getId(), "SITE_SHARED_BLOCK",
                     String.valueOf(block.getId()), Map.of("slotKey", slotKey, "versionNo", nextVer)
+            );
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "SHARED_BLOCK_PUBLISH", List.of("/", "/products", "/articles")
             );
             return toResponse(block);
         });

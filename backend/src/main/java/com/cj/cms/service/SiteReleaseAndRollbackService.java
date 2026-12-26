@@ -79,6 +79,7 @@ public class SiteReleaseAndRollbackService {
     private final WorkspaceArticleService articleService;
     private final SiteFormService formService;
     private final PublicMediaRefIndexService publicMediaRefIndexService;
+    private final SiteCacheRevalidationService siteCacheRevalidationService;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -100,6 +101,7 @@ public class SiteReleaseAndRollbackService {
             WorkspaceArticleService articleService,
             SiteFormService formService,
             PublicMediaRefIndexService publicMediaRefIndexService,
+            SiteCacheRevalidationService siteCacheRevalidationService,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -120,6 +122,7 @@ public class SiteReleaseAndRollbackService {
         this.articleService = articleService;
         this.formService = formService;
         this.publicMediaRefIndexService = publicMediaRefIndexService;
+        this.siteCacheRevalidationService = siteCacheRevalidationService;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -311,6 +314,9 @@ public class SiteReleaseAndRollbackService {
                     principal, "SITE_RELEASE_PUBLISH", site.getId(), "SITE_RELEASE",
                     String.valueOf(snapshot.getId()), Map.of("releaseNo", snapshot.getReleaseNo())
             );
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "WHOLE_SITE_PUBLISH", List.of("/", "/products", "/articles")
+            );
             return toReleaseResponse(snapshot);
         });
     }
@@ -390,6 +396,9 @@ public class SiteReleaseAndRollbackService {
             dto.setPathOrSlug(target.getPathSnapshot());
             dto.setCurrentOnline(true);
             dto.setCreateTime(target.getCreateTime());
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "PAGE_ROLLBACK", List.of(target.getPathSnapshot(), "/")
+            );
             return dto;
         });
     }
@@ -464,6 +473,10 @@ public class SiteReleaseAndRollbackService {
             product.setUpdateTime(now);
             productMapper.updateById(product);
             publicMediaRefIndexService.syncProductFromEntity(product, principal.userId());
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "PRODUCT_ROLLBACK",
+                    List.of("/products/" + product.getSlug(), "/products", "/")
+            );
 
             auditLogService.recordIfImpersonating(
                     principal, "PRODUCT_ROLLBACK", site.getId(), "SITE_PRODUCT",
@@ -551,6 +564,10 @@ public class SiteReleaseAndRollbackService {
             article.setUpdateTime(now);
             articleMapper.updateById(article);
             publicMediaRefIndexService.syncArticleFromEntity(article, principal.userId());
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "ARTICLE_ROLLBACK",
+                    List.of("/articles/" + article.getSlug(), "/articles", "/")
+            );
 
             auditLogService.recordIfImpersonating(
                     principal, "ARTICLE_ROLLBACK", site.getId(), "SITE_ARTICLE",
@@ -703,6 +720,9 @@ public class SiteReleaseAndRollbackService {
                     principal, "SITE_RELEASE_ROLLBACK", site.getId(), "SITE_RELEASE",
                     String.valueOf(target.getId()), Map.of("targetReleaseNo", targetReleaseNo)
             );
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "WHOLE_SITE_ROLLBACK", List.of("/", "/products", "/articles")
+            );
             return toReleaseResponse(target);
         });
     }
@@ -820,6 +840,10 @@ public class SiteReleaseAndRollbackService {
             product.setUpdateTime(now);
             productMapper.updateById(product);
             publicMediaRefIndexService.clearSourceRefs(site.getId(), PublicMediaRefIndexService.SOURCE_PRODUCT, product.getId(), principal.userId());
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "PRODUCT_UNPUBLISH",
+                    List.of("/products/" + product.getSlug(), "/products", "/")
+            );
 
             log.info("安全下架产品成功: workspaceId={}, siteId={}, productId={}, removedEmptyBlocks={}, updatedBlocks={}",
                     workspaceId, site.getId(), product.getId(), removedEmptyCount, updatedBlockCount);

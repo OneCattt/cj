@@ -45,6 +45,7 @@ public class SiteLifecycleService {
     private final WorkspaceNotificationService notificationService;
     private final SystemAuditLogService auditLogService;
     private final MediaStorageGateway mediaStorageGateway;
+    private final SiteCacheRevalidationService siteCacheRevalidationService;
     private final TransactionTemplate transactionTemplate;
 
     public SiteLifecycleService(
@@ -54,6 +55,7 @@ public class SiteLifecycleService {
             WorkspaceNotificationService notificationService,
             SystemAuditLogService auditLogService,
             MediaStorageGateway mediaStorageGateway,
+            SiteCacheRevalidationService siteCacheRevalidationService,
             TransactionTemplate transactionTemplate
     ) {
         this.siteMapper = siteMapper;
@@ -62,6 +64,7 @@ public class SiteLifecycleService {
         this.notificationService = notificationService;
         this.auditLogService = auditLogService;
         this.mediaStorageGateway = mediaStorageGateway;
+        this.siteCacheRevalidationService = siteCacheRevalidationService;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -105,6 +108,9 @@ public class SiteLifecycleService {
             if (suspended) {
                 mediaStorageGateway.revokeAllPublishedDisplayForSite(site.getWorkspaceId(), site.getId());
             }
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    site.getWorkspaceId(), site.getId(), suspended ? "SITE_MANUAL_SUSPEND" : "SITE_MANUAL_RESUME", List.of("/", "/products", "/articles")
+            );
             return toPlatformSiteItem(site);
         });
     }
@@ -146,6 +152,9 @@ public class SiteLifecycleService {
                 log.info("站点移入回收站: operator={}, siteId={}, siteName={}",
                         operator.username(), site.getId(), site.getName());
                 mediaStorageGateway.revokeAllPublishedDisplayForSite(site.getWorkspaceId(), site.getId());
+                siteCacheRevalidationService.bumpSiteCacheEpoch(
+                        site.getWorkspaceId(), site.getId(), "SITE_RECYCLE", List.of("/", "/products", "/articles")
+                );
             }
             return toPlatformSiteItem(site);
         });
@@ -192,6 +201,9 @@ public class SiteLifecycleService {
                 );
                 log.info("站点从回收站恢复: operator={}, siteId={}, serviceStatus={}",
                         operator.username(), site.getId(), site.getServiceStatus());
+                siteCacheRevalidationService.bumpSiteCacheEpoch(
+                        site.getWorkspaceId(), site.getId(), "SITE_RESTORE", List.of("/", "/products", "/articles")
+                );
             }
             return toPlatformSiteItem(site);
         });

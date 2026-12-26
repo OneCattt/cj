@@ -6,8 +6,7 @@ import { ProductInquiryForm } from '../../components/ProductInquiryForm';
 import { PublicSiteShell } from '../../components/PublicSiteShell';
 import { fetchPublicProductDetail, resolveRequestHost } from '../../lib/public-site';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+// #79：不再强制 revalidate=0，允许受控 fetch Data Cache + cacheEpoch 跨请求复用，仍按 headers() 逐请求实时校验域名与停服状态
 
 interface ProductDetailPageProps {
   params: Promise<{ slug: string }>;

@@ -62,6 +62,7 @@ public class WorkspaceArticleService {
     private final MediaAssetMapper mediaAssetMapper;
     private final ProductPublishService productPublishService;
     private final PublicMediaRefIndexService publicMediaRefIndexService;
+    private final SiteCacheRevalidationService siteCacheRevalidationService;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -74,6 +75,7 @@ public class WorkspaceArticleService {
             MediaAssetMapper mediaAssetMapper,
             ProductPublishService productPublishService,
             PublicMediaRefIndexService publicMediaRefIndexService,
+            SiteCacheRevalidationService siteCacheRevalidationService,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -85,6 +87,7 @@ public class WorkspaceArticleService {
         this.mediaAssetMapper = mediaAssetMapper;
         this.productPublishService = productPublishService;
         this.publicMediaRefIndexService = publicMediaRefIndexService;
+        this.siteCacheRevalidationService = siteCacheRevalidationService;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -445,6 +448,10 @@ public class WorkspaceArticleService {
             resp.setPublicPath("/articles/" + article.getSlug());
             resp.setPublishedVersionNo(nextVersion);
             resp.setPublishedTime(now);
+            siteCacheRevalidationService.bumpSiteCacheEpoch(
+                    workspaceId, site.getId(), "ARTICLE_PUBLISH",
+                    List.of("/articles/" + article.getSlug(), "/articles", "/")
+            );
             return resp;
         });
     }

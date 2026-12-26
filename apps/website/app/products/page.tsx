@@ -4,8 +4,7 @@ import { parseSiteBrandConfig, parseThemeConfig } from '@cj/shared';
 import { PublicSiteShell } from '../components/PublicSiteShell';
 import { fetchPublicProducts, resolveRequestHost } from '../lib/public-site';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+// #79：固定分类/标签/分页支持按 siteId + cacheEpoch 受控缓存，搜索请求不共享缓存
 
 interface ProductsPageProps {
   searchParams: Promise<{ category?: string; tag?: string; page?: string }>;

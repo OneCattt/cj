@@ -4,8 +4,7 @@ import { parseSiteBrandConfig } from '@cj/shared';
 import { SitePageRenderer } from '../components/SitePageRenderer';
 import { fetchPublicSitePage, normalizeSlugPath, resolveRequestHost } from '../lib/public-site';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+// #79：先实时校验 site-meta（域名、主域跳转、停服状态），再按 siteId + cacheEpoch + lang + path 受控缓存已发布页面
 
 interface PageProps {
   params: Promise<{ slug?: string[] }>;

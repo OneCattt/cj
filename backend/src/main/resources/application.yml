@@ -80,3 +80,7 @@ cj:
   mail:
     enabled: ${CJ_MAIL_ENABLED:false}
     from: ${CJ_MAIL_FROM:no-reply@cj-cms.local}
+  website:
+    internal-url: ${CJ_WEBSITE_INTERNAL_URL:}
+    revalidate-secret: ${CJ_REVALIDATE_SECRET:cj-revalidate-dev-secret}
+    revalidate-timeout-ms: ${CJ_REVALIDATE_TIMEOUT_MS:3000}

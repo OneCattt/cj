@@ -34,6 +34,9 @@ public class CjProperties {
     /** 邮件提醒发送配置（Q57） */
     private Mail mail = new Mail();
 
+    /** Next.js 访客站按需缓存刷新回调配置（Issue #79） */
+    private Website website = new Website();
+
     public Brand getBrand() {
         return brand;
     }
@@ -88,6 +91,14 @@ public class CjProperties {
 
     public void setMail(Mail mail) {
         this.mail = mail;
+    }
+
+    public Website getWebsite() {
+        return website;
+    }
+
+    public void setWebsite(Website website) {
+        this.website = website;
     }
 
     /**
@@ -478,6 +489,44 @@ public class CjProperties {
 
         public void setFrom(String from) {
             this.from = from;
+        }
+    }
+
+    /**
+     * Next.js 访客站内部按需刷新（Revalidate）配置（Issue #79）。
+     */
+    public static class Website {
+        /** 访客站内部回调基址（留空时不主动推送 HTTP 回调，仍通过 cacheEpoch 原子切换） */
+        private String internalUrl = "";
+
+        /** 内部按需刷新鉴权密钥（通过 X-Revalidate-Secret 请求头传递，严禁明文入日志） */
+        private String revalidateSecret = "cj-revalidate-dev-secret";
+
+        /** 单次按需刷新回调超时时间，单位：毫秒 */
+        private long revalidateTimeoutMs = 3000L;
+
+        public String getInternalUrl() {
+            return internalUrl;
+        }
+
+        public void setInternalUrl(String internalUrl) {
+            this.internalUrl = internalUrl;
+        }
+
+        public String getRevalidateSecret() {
+            return revalidateSecret;
+        }
+
+        public void setRevalidateSecret(String revalidateSecret) {
+            this.revalidateSecret = revalidateSecret;
+        }
+
+        public long getRevalidateTimeoutMs() {
+            return revalidateTimeoutMs;
+        }
+
+        public void setRevalidateTimeoutMs(long revalidateTimeoutMs) {
+            this.revalidateTimeoutMs = revalidateTimeoutMs;
         }
     }
 }

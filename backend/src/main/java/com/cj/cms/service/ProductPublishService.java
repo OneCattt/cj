@@ -12,12 +12,14 @@ import com.cj.cms.dto.PublishProductResponse;
 import com.cj.cms.entity.MediaAsset;
 import com.cj.cms.entity.Site;
 import com.cj.cms.entity.SiteArticle;
+import com.cj.cms.entity.SiteCustomDomain;
 import com.cj.cms.entity.SitePage;
 import com.cj.cms.entity.SiteProduct;
 import com.cj.cms.entity.SiteProductCategory;
 import com.cj.cms.entity.SiteProductVersion;
 import com.cj.cms.mapper.MediaAssetMapper;
 import com.cj.cms.mapper.SiteArticleMapper;
+import com.cj.cms.mapper.SiteCustomDomainMapper;
 import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.SitePageMapper;
 import com.cj.cms.mapper.SiteProductCategoryMapper;
@@ -59,6 +61,7 @@ public class ProductPublishService {
     private static final String STATUS_PUBLISHED = "PUBLISHED";
 
     private final SiteMapper siteMapper;
+    private final SiteCustomDomainMapper siteCustomDomainMapper;
     private final SitePageMapper sitePageMapper;
     private final SiteProductMapper siteProductMapper;
     private final SiteProductCategoryMapper categoryMapper;
@@ -66,6 +69,7 @@ public class ProductPublishService {
     private final SiteArticleMapper siteArticleMapper;
     private final MediaAssetMapper mediaAssetMapper;
     private final WorkspaceMediaService workspaceMediaService;
+    private final PublicMediaRefIndexService publicMediaRefIndexService;
     private final SystemAuditLogService auditLogService;
     private final CjProperties cjProperties;
     private final TransactionTemplate transactionTemplate;
@@ -73,6 +77,7 @@ public class ProductPublishService {
 
     public ProductPublishService(
             SiteMapper siteMapper,
+            SiteCustomDomainMapper siteCustomDomainMapper,
             SitePageMapper sitePageMapper,
             SiteProductMapper siteProductMapper,
             SiteProductCategoryMapper categoryMapper,
@@ -80,12 +85,14 @@ public class ProductPublishService {
             SiteArticleMapper siteArticleMapper,
             MediaAssetMapper mediaAssetMapper,
             WorkspaceMediaService workspaceMediaService,
+            PublicMediaRefIndexService publicMediaRefIndexService,
             SystemAuditLogService auditLogService,
             CjProperties cjProperties,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
     ) {
         this.siteMapper = siteMapper;
+        this.siteCustomDomainMapper = siteCustomDomainMapper;
         this.sitePageMapper = sitePageMapper;
         this.siteProductMapper = siteProductMapper;
         this.categoryMapper = categoryMapper;
@@ -93,6 +100,7 @@ public class ProductPublishService {
         this.siteArticleMapper = siteArticleMapper;
         this.mediaAssetMapper = mediaAssetMapper;
         this.workspaceMediaService = workspaceMediaService;
+        this.publicMediaRefIndexService = publicMediaRefIndexService;
         this.auditLogService = auditLogService;
         this.cjProperties = cjProperties;
         this.transactionTemplate = transactionTemplate;
@@ -173,6 +181,7 @@ public class ProductPublishService {
             siteProductMapper.updateById(product);
 
             markAssetsPublic(verifiedImages, principal.userId(), now);
+            publicMediaRefIndexService.syncProductFromEntity(product, principal.userId());
 
             if (!STATUS_PUBLISHED.equals(site.getPublishStatus())) {
                 site.setPublishStatus(STATUS_PUBLISHED);
@@ -420,22 +429,28 @@ public class ProductPublishService {
             throw BusinessException.notFound("图片不存在或未公开");
         }
 
-        String targetAssetId = String.valueOf(assetId);
-        boolean referencedByPublishedProduct = queryPublishedProducts(site.getId()).stream()
-                .map(p -> readSnapshot(p.getPublishedSnapshotJson()))
-                .filter(s -> s != null && s.images() != null)
-                .anyMatch(s -> s.images().stream().anyMatch(img -> targetAssetId.equals(img.assetId())));
+        if (publicMediaRefIndexService.isUseRefIndex()) {
+            // Issue #75：按 (site_id, asset_id, is_deleted) O(1) 联合索引精确判断，彻底消除全站产品/文章快照扫描
+            if (!publicMediaRefIndexService.isAssetPublishedOnSite(site.getId(), assetId)) {
+                throw BusinessException.notFound("图片尚未随产品或文章发布");
+            }
+        } else {
+            String targetAssetId = String.valueOf(assetId);
+            boolean referencedByPublishedProduct = queryPublishedProducts(site.getId()).stream()
+                    .map(p -> readSnapshot(p.getPublishedSnapshotJson()))
+                    .filter(s -> s != null && s.images() != null)
+                    .anyMatch(s -> s.images().stream().anyMatch(img -> targetAssetId.equals(img.assetId())));
 
-        boolean referencedByPublishedArticle = !referencedByPublishedProduct && siteArticleMapper.selectList(
-                new LambdaQueryWrapper<SiteArticle>()
-                        .eq(SiteArticle::getSiteId, site.getId())
-                        .eq(SiteArticle::getPublishStatus, STATUS_PUBLISHED)
-                        .isNotNull(SiteArticle::getPublishedSnapshotJson)
-        ).stream().anyMatch(a -> a.getPublishedSnapshotJson() != null
-                && a.getPublishedSnapshotJson().contains("\"" + targetAssetId + "\""));
+            boolean referencedByPublishedArticle = !referencedByPublishedProduct && siteArticleMapper.selectList(
+                    new LambdaQueryWrapper<SiteArticle>()
+                            .eq(SiteArticle::getSiteId, site.getId())
+                            .eq(SiteArticle::getPublishStatus, STATUS_PUBLISHED)
+                            .isNotNull(SiteArticle::getPublishedSnapshotJson)
+            ).stream().anyMatch(a -> publicMediaRefIndexService.extractArticleSnapshotAssetIds(a.getPublishedSnapshotJson()).contains(assetId));
 
-        if (!referencedByPublishedProduct && !referencedByPublishedArticle) {
-            throw BusinessException.notFound("图片尚未随产品或文章发布");
+            if (!referencedByPublishedProduct && !referencedByPublishedArticle) {
+                throw BusinessException.notFound("图片尚未随产品或文章发布");
+            }
         }
 
         // 前台优先加载派生压缩图，保留原图用于后台管理与裁剪（Issue #20 · Q54）
@@ -607,6 +622,18 @@ public class ProductPublishService {
                         .eq(Site::getTestDomain, host)
                         .last("LIMIT 1")
         );
+        if (site == null) {
+            SiteCustomDomain custom = siteCustomDomainMapper.selectOne(
+                    new LambdaQueryWrapper<SiteCustomDomain>()
+                            .eq(SiteCustomDomain::getDomainName, host)
+                            .eq(SiteCustomDomain::getOwnershipVerified, 1)
+                            .eq(SiteCustomDomain::getDnsStatus, "VERIFIED")
+                            .last("LIMIT 1")
+            );
+            if (custom != null) {
+                site = siteMapper.selectById(custom.getSiteId());
+            }
+        }
         if (site == null || !site.isPubliclyAvailableAt(LocalDateTime.now(ZoneOffset.UTC))) {
             throw BusinessException.notFound("站点不存在或已暂停服务");
         }

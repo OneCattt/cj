@@ -61,6 +61,7 @@ public class WorkspaceArticleService {
     private final SiteArticleVersionMapper versionMapper;
     private final MediaAssetMapper mediaAssetMapper;
     private final ProductPublishService productPublishService;
+    private final PublicMediaRefIndexService publicMediaRefIndexService;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -72,6 +73,7 @@ public class WorkspaceArticleService {
             SiteArticleVersionMapper versionMapper,
             MediaAssetMapper mediaAssetMapper,
             ProductPublishService productPublishService,
+            PublicMediaRefIndexService publicMediaRefIndexService,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -82,6 +84,7 @@ public class WorkspaceArticleService {
         this.versionMapper = versionMapper;
         this.mediaAssetMapper = mediaAssetMapper;
         this.productPublishService = productPublishService;
+        this.publicMediaRefIndexService = publicMediaRefIndexService;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -413,11 +416,12 @@ public class WorkspaceArticleService {
             article.setUpdateTime(now);
             articleMapper.updateById(article);
 
-            // 标记文章关联的封面与正文素材为公开
+            // 标记文章关联的封面与正文素材为公开并同步引用索引（#75）
             markMediaPublic(coverId, principal.userId(), now);
             for (Long mediaId : bodyMediaIds) {
                 markMediaPublic(mediaId, principal.userId(), now);
             }
+            publicMediaRefIndexService.syncArticleFromEntity(article, principal.userId());
 
             if (!STATUS_PUBLISHED.equals(site.getPublishStatus())) {
                 site.setPublishStatus(STATUS_PUBLISHED);

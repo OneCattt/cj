@@ -78,6 +78,7 @@ public class SiteReleaseAndRollbackService {
     private final ProductPublishService productPublishService;
     private final WorkspaceArticleService articleService;
     private final SiteFormService formService;
+    private final PublicMediaRefIndexService publicMediaRefIndexService;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -98,6 +99,7 @@ public class SiteReleaseAndRollbackService {
             ProductPublishService productPublishService,
             WorkspaceArticleService articleService,
             SiteFormService formService,
+            PublicMediaRefIndexService publicMediaRefIndexService,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -117,6 +119,7 @@ public class SiteReleaseAndRollbackService {
         this.productPublishService = productPublishService;
         this.articleService = articleService;
         this.formService = formService;
+        this.publicMediaRefIndexService = publicMediaRefIndexService;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -459,6 +462,7 @@ public class SiteReleaseAndRollbackService {
             product.setUpdateUserId(principal.userId());
             product.setUpdateTime(now);
             productMapper.updateById(product);
+            publicMediaRefIndexService.syncProductFromEntity(product, principal.userId());
 
             auditLogService.recordIfImpersonating(
                     principal, "PRODUCT_ROLLBACK", site.getId(), "SITE_PRODUCT",
@@ -545,6 +549,7 @@ public class SiteReleaseAndRollbackService {
             article.setUpdateUserId(principal.userId());
             article.setUpdateTime(now);
             articleMapper.updateById(article);
+            publicMediaRefIndexService.syncArticleFromEntity(article, principal.userId());
 
             auditLogService.recordIfImpersonating(
                     principal, "ARTICLE_ROLLBACK", site.getId(), "SITE_ARTICLE",
@@ -643,6 +648,7 @@ public class SiteReleaseAndRollbackService {
                 pr.setUpdateUserId(principal.userId());
                 pr.setUpdateTime(now);
                 productMapper.updateById(pr);
+                publicMediaRefIndexService.syncProductFromEntity(pr, principal.userId());
             }
 
             // 4. 恢复文章已发布快照，并确保历史封面/正文素材保持可访问
@@ -665,6 +671,7 @@ public class SiteReleaseAndRollbackService {
                 ar.setUpdateUserId(principal.userId());
                 ar.setUpdateTime(now);
                 articleMapper.updateById(ar);
+                publicMediaRefIndexService.syncArticleFromEntity(ar, principal.userId());
             }
 
             // 5. 恢复公共区块已发布快照
@@ -808,6 +815,7 @@ public class SiteReleaseAndRollbackService {
             product.setUpdateUserId(principal.userId());
             product.setUpdateTime(now);
             productMapper.updateById(product);
+            publicMediaRefIndexService.clearSourceRefs(site.getId(), PublicMediaRefIndexService.SOURCE_PRODUCT, product.getId(), principal.userId());
 
             log.info("安全下架产品成功: workspaceId={}, siteId={}, productId={}, removedEmptyBlocks={}, updatedBlocks={}",
                     workspaceId, site.getId(), product.getId(), removedEmptyCount, updatedBlockCount);

@@ -62,8 +62,21 @@ cj:
     max-languages-per-site: 5
     initial-ai-credits: 1000
   storage:
+    mode: ${CJ_STORAGE_MODE:local}
     local-dir: ${CJ_STORAGE_LOCAL_DIR:./.local-data/media}
     max-image-size-bytes: 10485760
+    r2-endpoint: ${CJ_R2_ENDPOINT:}
+    r2-region: ${CJ_R2_REGION:auto}
+    r2-access-key-id: ${CJ_R2_ACCESS_KEY_ID:}
+    r2-secret-access-key: ${CJ_R2_SECRET_ACCESS_KEY:}
+    r2-private-bucket: ${CJ_R2_PRIVATE_BUCKET:cj-private-media}
+    r2-public-bucket: ${CJ_R2_PUBLIC_BUCKET:cj-published-display}
+    cdn-base-url: ${CJ_MEDIA_CDN_BASE_URL:}
+    cdn-pilot-site-ids: ${CJ_MEDIA_CDN_PILOT_SITE_IDS:}
+    cdn-revocation-guaranteed: ${CJ_MEDIA_CDN_REVOCATION_GUARANTEED:false}
+    dual-write-local-on-r2: ${CJ_STORAGE_DUAL_WRITE_LOCAL:true}
+    r2-timeout-ms: ${CJ_R2_TIMEOUT_MS:5000}
+    r2-max-retries: ${CJ_R2_MAX_RETRIES:2}
   mail:
     enabled: ${CJ_MAIL_ENABLED:false}
     from: ${CJ_MAIL_FROM:no-reply@cj-cms.local}

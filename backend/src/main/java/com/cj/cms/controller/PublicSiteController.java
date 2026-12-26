@@ -220,7 +220,9 @@ public class PublicSiteController {
     }
 
     /**
-     * 按访问域名受控读取已发布产品或文章引用的公开图片（默认返回派生压缩图，Issues #5、#20、#22）。
+     * 按访问域名受控读取已发布产品或文章引用的公开图片（默认返回派生压缩图，Issues #5、#20、#22、#78）。
+     * 先完成域名归属、站点状态与有效引用校验；满足 R2+CDN 试点且已落实撤图/停服失效保障时返回 302 跳转至不可变版本展示图，
+     * 否则继续受控回源输出字节流，绝不绕过鉴权或公开私有原图桶。
      */
     @GetMapping("/media/{assetId}")
     public ResponseEntity<byte[]> getPublicMedia(
@@ -229,12 +231,23 @@ public class PublicSiteController {
             HttpServletRequest request
     ) {
         String effectiveHost = resolveEffectiveHost(host, request);
-        WorkspaceMediaService.LoadedMedia loaded = productPublishService.loadPublicProductMedia(effectiveHost, assetId);
+        ProductPublishService.PublicMediaDelivery delivery = productPublishService.resolvePublicMediaDelivery(effectiveHost, assetId);
+        if (delivery.cdnRedirectUrl() != null && !delivery.cdnRedirectUrl().isBlank()) {
+            return ResponseEntity.status(302)
+                    .header(HttpHeaders.LOCATION, delivery.cdnRedirectUrl())
+                    .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                    .header("X-Media-Delivery", "cdn-redirect")
+                    .header("X-Media-Variant", delivery.loadedMedia().variant())
+                    .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                    .build();
+        }
+        WorkspaceMediaService.LoadedMedia loaded = delivery.loadedMedia();
         MediaType mediaType = MediaType.parseMediaType(loaded.contentType());
         return ResponseEntity.ok()
                 .contentType(mediaType)
                 .cacheControl(CacheControl.noStore())
                 .header("X-Content-Type-Options", "nosniff")
+                .header("X-Media-Delivery", "origin-stream")
                 .header("X-Media-Variant", loaded.variant())
                 .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
                 .body(loaded.bytes());

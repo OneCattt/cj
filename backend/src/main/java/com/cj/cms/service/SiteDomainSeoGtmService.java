@@ -15,6 +15,7 @@ import com.cj.cms.mapper.SitePageMapper;
 import com.cj.cms.mapper.SiteProductMapper;
 import com.cj.cms.mapper.WorkspaceMapper;
 import com.cj.cms.security.AuthPrincipal;
+import com.cj.cms.storage.MediaStorageGateway;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -49,6 +50,7 @@ public class SiteDomainSeoGtmService {
     private final SiteProductMapper siteProductMapper;
     private final SiteArticleMapper siteArticleMapper;
     private final SitePagePublishService sitePagePublishService;
+    private final MediaStorageGateway mediaStorageGateway;
     private final SystemAuditLogService auditLogService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
@@ -61,6 +63,7 @@ public class SiteDomainSeoGtmService {
             SiteProductMapper siteProductMapper,
             SiteArticleMapper siteArticleMapper,
             SitePagePublishService sitePagePublishService,
+            MediaStorageGateway mediaStorageGateway,
             SystemAuditLogService auditLogService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
@@ -72,6 +75,7 @@ public class SiteDomainSeoGtmService {
         this.siteProductMapper = siteProductMapper;
         this.siteArticleMapper = siteArticleMapper;
         this.sitePagePublishService = sitePagePublishService;
+        this.mediaStorageGateway = mediaStorageGateway;
         this.auditLogService = auditLogService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
@@ -232,6 +236,7 @@ public class SiteDomainSeoGtmService {
             domainMapper.updateById(target);
             // MyBatis-Plus @TableLogic 逻辑删除（is_deleted=1）
             domainMapper.deleteById(target.getId());
+            mediaStorageGateway.revokeAllPublishedDisplayForSite(workspaceId, site.getId());
             log.info("解绑站点自定义域名: workspaceId={}, siteId={}, domain={}", workspaceId, site.getId(), target.getDomainName());
         });
     }

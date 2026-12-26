@@ -26,6 +26,7 @@ import com.cj.cms.mapper.SiteProductCategoryMapper;
 import com.cj.cms.mapper.SiteProductMapper;
 import com.cj.cms.mapper.SiteProductVersionMapper;
 import com.cj.cms.security.AuthPrincipal;
+import com.cj.cms.storage.MediaStorageGateway;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -72,6 +73,7 @@ public class ProductPublishService implements ApplicationRunner {
     private final MediaAssetMapper mediaAssetMapper;
     private final WorkspaceMediaService workspaceMediaService;
     private final PublicMediaRefIndexService publicMediaRefIndexService;
+    private final MediaStorageGateway mediaStorageGateway;
     private final SystemAuditLogService auditLogService;
     private final CjProperties cjProperties;
     private final TransactionTemplate transactionTemplate;
@@ -88,6 +90,7 @@ public class ProductPublishService implements ApplicationRunner {
             MediaAssetMapper mediaAssetMapper,
             WorkspaceMediaService workspaceMediaService,
             PublicMediaRefIndexService publicMediaRefIndexService,
+            MediaStorageGateway mediaStorageGateway,
             SystemAuditLogService auditLogService,
             CjProperties cjProperties,
             TransactionTemplate transactionTemplate,
@@ -103,6 +106,7 @@ public class ProductPublishService implements ApplicationRunner {
         this.mediaAssetMapper = mediaAssetMapper;
         this.workspaceMediaService = workspaceMediaService;
         this.publicMediaRefIndexService = publicMediaRefIndexService;
+        this.mediaStorageGateway = mediaStorageGateway;
         this.auditLogService = auditLogService;
         this.cjProperties = cjProperties;
         this.transactionTemplate = transactionTemplate;
@@ -497,10 +501,12 @@ public class ProductPublishService implements ApplicationRunner {
     }
 
     /**
-     * 按域名受控读取公开图片：仅放行属于该活跃站点已发布产品快照引用的图片，
-     * 绝不暴露未发布草稿产品（如产品 A）或未发布草稿版本的新增图片（Q11、Q48、Q49）。
+     * 按域名受控解析公开图片分发方式（Issue #78）：
+     * 1. 先严格校验域名归属、站点有效服务状态（未停服/未进回收站/未超宽限期）与有效已发布引用；
+     * 2. 任一校验失败直接抛 404，绝不回退公开；
+     * 3. 仅在已启用 R2 + CDN 试点且已落实撤图/停服失效保障时，返回不可变版本展示图 CDN 重定向 URL，否则保持受控回源流。
      */
-    public WorkspaceMediaService.LoadedMedia loadPublicProductMedia(String rawHost, Long assetId) {
+    public PublicMediaDelivery resolvePublicMediaDelivery(String rawHost, Long assetId) {
         String host = normalizeHost(rawHost);
         Site site = findActiveSiteByHost(host);
 
@@ -539,7 +545,28 @@ public class ProductPublishService implements ApplicationRunner {
         }
 
         // 前台优先加载派生压缩图，保留原图用于后台管理与裁剪（Issue #20 · Q54）
-        return workspaceMediaService.loadPublicMediaVariant(asset, true);
+        WorkspaceMediaService.LoadedMedia loaded = workspaceMediaService.loadPublicMediaVariant(asset, true);
+        String cdnRedirectUrl = mediaStorageGateway.resolveVerifiedPublicCdnUrl(
+                site,
+                asset,
+                loaded.bytes(),
+                loaded.contentType(),
+                loaded.variant() + ":" + (asset.getCompressedStorageKey() == null ? asset.getStorageKey() : asset.getCompressedStorageKey())
+        ).orElse(null);
+        return new PublicMediaDelivery(loaded, cdnRedirectUrl);
+    }
+
+    /**
+     * 公开媒体受控分发载体（cdnRedirectUrl 非空时返回 302 跳转至已发布展示图 CDN，否则受控回源输出字节流，Issue #78）。
+     */
+    public record PublicMediaDelivery(WorkspaceMediaService.LoadedMedia loadedMedia, String cdnRedirectUrl) {
+    }
+
+    /**
+     * 按域名受控读取公开图片字节流（保留兼容方法）。
+     */
+    public WorkspaceMediaService.LoadedMedia loadPublicProductMedia(String rawHost, Long assetId) {
+        return resolvePublicMediaDelivery(rawHost, assetId).loadedMedia();
     }
 
     /**

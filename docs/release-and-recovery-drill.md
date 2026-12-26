@@ -54,3 +54,20 @@ tar -czf "backup/media_$(date +%Y%m%d_%H%M%S).tar.gz" /data/cj-cms/media
 
 - [ ] 填写实际部署环境主机、版本号与备份文件路径
 - [ ] 附测试副本还原后的域名 HTTPS、回退、停服、续期核对截图与时间记录
+
+
+## 6. 私有 R2 对象存储与已发布展示图 CDN 备份、迁移与回退（Issue #78）
+
+### 6.1 桶隔离与权限原则
+- **私有桶（`CJ_R2_PRIVATE_BUCKET`）**：仅存放原图与草稿派生图，**严禁公开访问或绑定公开 CDN 域名**。
+- **独立公开展示桶（`CJ_R2_PUBLIC_BUCKET`）**：仅存放按站点与不可变版本（`published/site-{siteId}/asset-{assetId}/v-{hash}.{ext}`）生成的派生展示图；访问入口仍由 Java `/api/public/media/{assetId}` 先校验域名归属、站点有效状态与 `site_public_media_ref` 有效引用后再决定 302 跳转或受控回源。
+- **失效保障开关**：在未落实撤图/停服/换绑后边缘缓存即时失效保障前，必须保持 `CJ_MEDIA_CDN_REVOCATION_GUARANTEED=false`（受控回源）。
+
+### 6.2 单站试点与存量断点迁移步骤
+1. 配置 `CJ_STORAGE_MODE=r2`、`CJ_R2_ENDPOINT`、密钥、`CJ_MEDIA_CDN_PILOT_SITE_IDS=<单站ID>` 及 `CJ_STORAGE_DUAL_WRITE_LOCAL=true`（保持本地双写，绝不删除本地旧文件）。
+2. 调用平台运维接口 `POST /api/platform/maintenance/media-storage/migrate?batchSize=100&afterId=0` 按 `lastProcessedId` 断点续跑复制存量文件。
+3. 调用 `GET /api/platform/maintenance/media-storage/verify` 核对 `parityOk=true`、`checksumMismatched=0` 与 `activePublicRefCount` 一致。
+
+### 6.3 备份、恢复与一键切回本地
+- **R2 备份**：私有桶与公开展示桶定期通过 R2 跨区复制或 `rclone sync` 备份至独立归档桶；单机本地双写目录保留为热备副本。
+- **切回本地回退**：只需将 `CJ_STORAGE_MODE=local` 重启后端即可秒级切回本地磁盘读/写；因试点期间默认开启 `CJ_STORAGE_DUAL_WRITE_LOCAL=true` 且保留旧文件，切换期间新旧图片均立即可读，无需停机补迁。

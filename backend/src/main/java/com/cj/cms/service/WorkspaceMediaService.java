@@ -19,6 +19,8 @@ import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.SiteProductMapper;
 import com.cj.cms.mapper.WorkspaceMapper;
 import com.cj.cms.security.AuthPrincipal;
+import com.cj.cms.storage.MediaStorageGateway;
+import com.cj.cms.storage.StorageCallContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -83,6 +85,7 @@ public class WorkspaceMediaService {
     private final WorkspaceNotificationService notificationService;
     private final SystemAuditLogService auditLogService;
     private final CjProperties cjProperties;
+    private final MediaStorageGateway mediaStorageGateway;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
@@ -95,6 +98,7 @@ public class WorkspaceMediaService {
             WorkspaceNotificationService notificationService,
             SystemAuditLogService auditLogService,
             CjProperties cjProperties,
+            MediaStorageGateway mediaStorageGateway,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
     ) {
@@ -106,6 +110,7 @@ public class WorkspaceMediaService {
         this.notificationService = notificationService;
         this.auditLogService = auditLogService;
         this.cjProperties = cjProperties;
+        this.mediaStorageGateway = mediaStorageGateway;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
     }
@@ -194,19 +199,16 @@ public class WorkspaceMediaService {
         String monthDir = now.format(MONTH_DIR_FORMATTER);
         String fileToken = UUID.randomUUID().toString().replace("-", "");
         String storageKey = workspaceId + "/" + monthDir + "/" + fileToken + "." + detected.extension();
-        Path targetPath = resolveSafePath(storageKey);
 
-        // 生成派生压缩版本（仅写本地派生目录，不计入工作空间存储额度，Q54）
+        // 生成派生压缩版本（仅写私有存储派生目录，不计入工作空间存储额度，Q54、#78）
         DerivedVariant derived = buildDerivedCompressedVariant(bytes, detected);
         String compressedStorageKey = null;
-        Path compressedPath = null;
         if (derived != null) {
             compressedStorageKey = "derived/" + workspaceId + "/" + monthDir + "/" + fileToken + "." + derived.extension();
-            compressedPath = resolveSafePath(compressedStorageKey);
         }
 
         final String finalCompressedKey = compressedStorageKey;
-        final Path finalCompressedPath = compressedPath;
+        final StorageCallContext storageCtx = StorageCallContext.of(workspaceId, site == null ? null : site.getId(), null, "UPLOAD_PRIVATE");
         boolean fileWritten = false;
         QuotaExceededInfo[] quotaExceededHolder = { null };
 
@@ -241,9 +243,9 @@ public class WorkspaceMediaService {
                     );
                 }
 
-                writeToDisk(targetPath, bytes);
-                if (derived != null && finalCompressedPath != null) {
-                    writeToDisk(finalCompressedPath, derived.bytes());
+                mediaStorageGateway.writePrivate(storageKey, bytes, detected.contentType(), storageCtx);
+                if (derived != null && finalCompressedKey != null) {
+                    mediaStorageGateway.writePrivate(finalCompressedKey, derived.bytes(), derived.contentType(), storageCtx);
                 }
 
                 // 严格只按原图字节数计费，派生压缩图绝不重复计额（Q54）
@@ -285,8 +287,8 @@ public class WorkspaceMediaService {
             resp.setNewlyCreated(newlyCreated);
             return resp;
         } catch (DuplicateKeyException dupEx) {
-            deleteQuietly(targetPath);
-            if (finalCompressedPath != null) deleteQuietly(finalCompressedPath);
+            mediaStorageGateway.deletePrivateQuietly(storageKey, storageCtx);
+            if (finalCompressedKey != null) mediaStorageGateway.deletePrivateQuietly(finalCompressedKey, storageCtx);
             if (uploadRequestKey != null) {
                 MediaAsset existing = findByUploadKey(workspaceId, uploadRequestKey);
                 if (existing != null) {
@@ -298,8 +300,8 @@ public class WorkspaceMediaService {
             throw dupEx;
         } catch (RuntimeException ex) {
             if (!fileWritten) {
-                deleteQuietly(targetPath);
-                if (finalCompressedPath != null) deleteQuietly(finalCompressedPath);
+                mediaStorageGateway.deletePrivateQuietly(storageKey, storageCtx);
+                if (finalCompressedKey != null) mediaStorageGateway.deletePrivateQuietly(finalCompressedKey, storageCtx);
             }
             if (quotaExceededHolder[0] != null) {
                 dispatchStorageQuotaNotification(quotaExceededHolder[0]);
@@ -482,20 +484,20 @@ public class WorkspaceMediaService {
     }
 
     /**
-     * 基于保留的原图裁剪生成新的派生展示图：始终保留原图文件，且绝不额外扣减存储额度（Issue #20 · Q54）。
+     * 基于保留的原图裁剪生成新的派生展示图：始终保留原图文件，且绝不额外扣减存储额度（Issue #20 · Q54、#78）。
+     * 裁剪后同步吊销该素材在公开展示桶中的旧版本，确保旧版本展示图 URL 立即失效。
      */
     public MediaAssetResponse cropMedia(Long assetId, CropMediaRequest req, AuthPrincipal principal) {
         Long workspaceId = requireWorkspaceId(principal);
         MediaAsset asset = findOwnedAsset(assetId, workspaceId);
-        Path originalPath = resolveSafePath(asset.getStorageKey());
-        if (!Files.exists(originalPath)) {
-            throw BusinessException.notFound("原图文件不存在");
-        }
+        StorageCallContext readCtx = StorageCallContext.of(workspaceId, asset.getSiteId(), assetId, "CROP_READ_ORIGINAL");
+        byte[] origBytes = mediaStorageGateway.readPrivate(asset.getStorageKey(), readCtx)
+                .orElseThrow(() -> BusinessException.notFound("原图文件不存在"));
 
         byte[] croppedBytes;
         String cropJson;
         try {
-            BufferedImage src = ImageIO.read(originalPath.toFile());
+            BufferedImage src = ImageIO.read(new ByteArrayInputStream(origBytes));
             if (src == null) {
                 throw BusinessException.badRequest("当前图片格式暂不支持在线裁剪");
             }
@@ -518,9 +520,10 @@ public class WorkspaceMediaService {
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         String derivedKey = "derived/" + workspaceId + "/" + now.format(MONTH_DIR_FORMATTER)
                 + "/crop_" + UUID.randomUUID().toString().replace("-", "") + ".jpg";
-        writeToDisk(resolveSafePath(derivedKey), croppedBytes);
+        StorageCallContext writeCtx = StorageCallContext.of(workspaceId, asset.getSiteId(), assetId, "CROP_WRITE_DERIVED");
+        mediaStorageGateway.writePrivate(derivedKey, croppedBytes, "image/jpeg", writeCtx);
 
-        return transactionTemplate.execute(status -> {
+        MediaAssetResponse response = transactionTemplate.execute(status -> {
             MediaAsset latest = findOwnedAsset(assetId, workspaceId);
             latest.setCompressedStorageKey(derivedKey);
             latest.setCompressedContentType("image/jpeg");
@@ -531,10 +534,13 @@ public class WorkspaceMediaService {
             mediaAssetMapper.updateById(latest);
             return toResponse(latest, "", scanReferencesForAsset(workspaceId, latest.getId()).size());
         });
+        // 清理公开展示桶中旧版本展示图（#78）
+        mediaStorageGateway.revokePublishedDisplayForAssetAcrossSites(workspaceId, assetId);
+        return response;
     }
 
     /**
-     * 替换素材的前台派生展示图（始终保留原图文件，不重复扣减存储额度，Issue #20）。
+     * 替换素材的前台派生展示图（始终保留原图文件，不重复扣减存储额度，Issue #20、#78）。
      */
     public MediaAssetResponse replaceDisplayVariant(Long assetId, MultipartFile file, AuthPrincipal principal) {
         Long workspaceId = requireWorkspaceId(principal);
@@ -555,9 +561,10 @@ public class WorkspaceMediaService {
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         String derivedKey = "derived/" + workspaceId + "/" + now.format(MONTH_DIR_FORMATTER)
                 + "/replace_" + UUID.randomUUID().toString().replace("-", "") + "." + ext;
-        writeToDisk(resolveSafePath(derivedKey), variantBytes);
+        StorageCallContext writeCtx = StorageCallContext.of(workspaceId, asset.getSiteId(), assetId, "REPLACE_WRITE_DERIVED");
+        mediaStorageGateway.writePrivate(derivedKey, variantBytes, variantType, writeCtx);
 
-        return transactionTemplate.execute(status -> {
+        MediaAssetResponse response = transactionTemplate.execute(status -> {
             MediaAsset latest = findOwnedAsset(assetId, workspaceId);
             latest.setCompressedStorageKey(derivedKey);
             latest.setCompressedContentType(variantType);
@@ -567,6 +574,8 @@ public class WorkspaceMediaService {
             mediaAssetMapper.updateById(latest);
             return toResponse(latest, "", scanReferencesForAsset(workspaceId, latest.getId()).size());
         });
+        mediaStorageGateway.revokePublishedDisplayForAssetAcrossSites(workspaceId, assetId);
+        return response;
     }
 
     /**
@@ -599,30 +608,24 @@ public class WorkspaceMediaService {
     }
 
     private LoadedMedia readMediaBytes(MediaAsset asset, boolean preferCompressed) {
+        StorageCallContext readCtx = StorageCallContext.of(
+                asset.getWorkspaceId(), asset.getSiteId(), asset.getId(),
+                preferCompressed ? "READ_PRIVATE_DERIVED" : "READ_PRIVATE_ORIGINAL"
+        );
         if (preferCompressed && asset.getCompressedStorageKey() != null && !asset.getCompressedStorageKey().isBlank()) {
-            Path compressedPath = resolveSafePath(asset.getCompressedStorageKey());
-            if (Files.exists(compressedPath)) {
-                try {
-                    byte[] bytes = Files.readAllBytes(compressedPath);
-                    String ct = asset.getCompressedContentType() == null ? asset.getContentType() : asset.getCompressedContentType();
-                    return new LoadedMedia(asset, bytes, ct, "compressed");
-                } catch (IOException ex) {
-                    log.warn("读取派生压缩图失败，回退原图: assetId={}", asset.getId(), ex);
-                }
+            var compressed = mediaStorageGateway.readPrivate(asset.getCompressedStorageKey(), readCtx);
+            if (compressed.isPresent()) {
+                String ct = asset.getCompressedContentType() == null ? asset.getContentType() : asset.getCompressedContentType();
+                return new LoadedMedia(asset, compressed.get(), ct, "compressed");
             }
         }
-        Path path = resolveSafePath(asset.getStorageKey());
-        if (!Files.exists(path)) {
+        var original = mediaStorageGateway.readPrivate(asset.getStorageKey(), readCtx);
+        if (original.isEmpty()) {
             log.error("媒体底层文件缺失: workspaceId={}, assetId={}, storageKey={}",
                     asset.getWorkspaceId(), asset.getId(), asset.getStorageKey());
             throw BusinessException.notFound("图片文件不存在");
         }
-        try {
-            return new LoadedMedia(asset, Files.readAllBytes(path), asset.getContentType(), "original");
-        } catch (IOException ex) {
-            log.error("读取媒体文件失败: workspaceId={}, assetId={}", asset.getWorkspaceId(), asset.getId(), ex);
-            throw new IllegalStateException("读取图片失败", ex);
-        }
+        return new LoadedMedia(asset, original.get(), asset.getContentType(), "original");
     }
 
     private void dispatchStorageQuotaNotification(QuotaExceededInfo info) {

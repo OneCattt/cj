@@ -13,6 +13,7 @@ import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.SiteRenewalRecordMapper;
 import com.cj.cms.mapper.WorkspaceMapper;
 import com.cj.cms.security.AuthPrincipal;
+import com.cj.cms.storage.MediaStorageGateway;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -43,6 +44,7 @@ public class SiteLifecycleService {
     private final SiteRenewalRecordMapper renewalRecordMapper;
     private final WorkspaceNotificationService notificationService;
     private final SystemAuditLogService auditLogService;
+    private final MediaStorageGateway mediaStorageGateway;
     private final TransactionTemplate transactionTemplate;
 
     public SiteLifecycleService(
@@ -51,6 +53,7 @@ public class SiteLifecycleService {
             SiteRenewalRecordMapper renewalRecordMapper,
             WorkspaceNotificationService notificationService,
             SystemAuditLogService auditLogService,
+            MediaStorageGateway mediaStorageGateway,
             TransactionTemplate transactionTemplate
     ) {
         this.siteMapper = siteMapper;
@@ -58,6 +61,7 @@ public class SiteLifecycleService {
         this.renewalRecordMapper = renewalRecordMapper;
         this.notificationService = notificationService;
         this.auditLogService = auditLogService;
+        this.mediaStorageGateway = mediaStorageGateway;
         this.transactionTemplate = transactionTemplate;
     }
 
@@ -98,6 +102,9 @@ public class SiteLifecycleService {
             );
             log.info("站点手工停服状态变更: operator={}, siteId={}, manualSuspended={}, serviceStatus={}",
                     operator.username(), site.getId(), suspended, site.getServiceStatus());
+            if (suspended) {
+                mediaStorageGateway.revokeAllPublishedDisplayForSite(site.getWorkspaceId(), site.getId());
+            }
             return toPlatformSiteItem(site);
         });
     }
@@ -138,6 +145,7 @@ public class SiteLifecycleService {
                 );
                 log.info("站点移入回收站: operator={}, siteId={}, siteName={}",
                         operator.username(), site.getId(), site.getName());
+                mediaStorageGateway.revokeAllPublishedDisplayForSite(site.getWorkspaceId(), site.getId());
             }
             return toPlatformSiteItem(site);
         });

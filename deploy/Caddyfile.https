@@ -57,6 +57,8 @@ https:// {
 		on_demand
 	}
 	encode zstd gzip
+	# #78：/api/*（含 /api/public/media/*）直达 Java 后端执行域名归属、站点状态与已发布引用鉴权，
+	# 鉴权通过且试点启用 R2+CDN 时由后端返回 302 跳转至不可变版本展示图 CDN，绝不在反代层绕过鉴权缓存
 	handle /api/* {
 		reverse_proxy backend:8080 {
 			header_up X-Forwarded-Host {host}

@@ -266,14 +266,61 @@ public class CjProperties {
     }
 
     /**
-     * 媒体文件存储与上传校验配置。
+     * 媒体文件存储与上传校验配置（支持本地与私有 Cloudflare R2 / S3 兼容对象存储 + 公开展示图 CDN 分离，Issue #78）。
      */
     public static class Storage {
+        /** 存储模式：local（默认本地磁盘）或 r2（私有 R2 桶 + 独立已发布展示图桶/CDN） */
+        private String mode = "local";
+
         /** 本地媒体存储根目录，非空 */
         private String localDir = "./.local-data/media";
 
         /** 单张图片最大允许字节数，单位：字节，默认 10 MB */
         private long maxImageSizeBytes = 10L * 1024 * 1024;
+
+        /** R2 / S3 兼容终端地址，例如 https://<account>.r2.cloudflarestorage.com */
+        private String r2Endpoint = "";
+
+        /** S3 SigV4 签名区域（Cloudflare R2 固定为 auto） */
+        private String r2Region = "auto";
+
+        /** R2 访问密钥 ID（严禁明文打印至日志） */
+        private String r2AccessKeyId = "";
+
+        /** R2 访问密钥 Secret（严禁明文打印至日志） */
+        private String r2SecretAccessKey = "";
+
+        /** 私有原图与草稿派生图桶名称（永不公开） */
+        private String r2PrivateBucket = "cj-private-media";
+
+        /** 独立已发布展示图桶名称（仅存放按站点与不可变版本发布的派生展示图） */
+        private String r2PublicBucket = "cj-published-display";
+
+        /** 已发布展示图 CDN 域名基址（仅绑定 r2PublicBucket，例如 https://cdn.example.com） */
+        private String cdnBaseUrl = "";
+
+        /** 试点启用 CDN 分发的站点 ID 列表（逗号分隔；留空表示 r2+cdnBaseUrl 启用时覆盖全部站点） */
+        private String cdnPilotSiteIds = "";
+
+        /** 是否已落实撤图/停服/换绑后的 CDN 失效保障（false 时继续受控回源，绝不绕过鉴权） */
+        private boolean cdnRevocationGuaranteed = false;
+
+        /** R2 模式下是否同步保留本地副本，确保切回 local 模式后新上传图片仍立即可读 */
+        private boolean dualWriteLocalOnR2 = true;
+
+        /** R2 单次 HTTP 调用超时时间，单位：毫秒 */
+        private long r2TimeoutMs = 5000L;
+
+        /** R2 写入/读取网络或 5xx 失败最大重试次数 */
+        private int r2MaxRetries = 2;
+
+        public String getMode() {
+            return mode;
+        }
+
+        public void setMode(String mode) {
+            this.mode = mode;
+        }
 
         public String getLocalDir() {
             return localDir;
@@ -289,6 +336,121 @@ public class CjProperties {
 
         public void setMaxImageSizeBytes(long maxImageSizeBytes) {
             this.maxImageSizeBytes = maxImageSizeBytes;
+        }
+
+        public String getR2Endpoint() {
+            return r2Endpoint;
+        }
+
+        public void setR2Endpoint(String r2Endpoint) {
+            this.r2Endpoint = r2Endpoint;
+        }
+
+        public String getR2Region() {
+            return r2Region;
+        }
+
+        public void setR2Region(String r2Region) {
+            this.r2Region = r2Region;
+        }
+
+        public String getR2AccessKeyId() {
+            return r2AccessKeyId;
+        }
+
+        public void setR2AccessKeyId(String r2AccessKeyId) {
+            this.r2AccessKeyId = r2AccessKeyId;
+        }
+
+        public String getR2SecretAccessKey() {
+            return r2SecretAccessKey;
+        }
+
+        public void setR2SecretAccessKey(String r2SecretAccessKey) {
+            this.r2SecretAccessKey = r2SecretAccessKey;
+        }
+
+        public String getR2PrivateBucket() {
+            return r2PrivateBucket;
+        }
+
+        public void setR2PrivateBucket(String r2PrivateBucket) {
+            this.r2PrivateBucket = r2PrivateBucket;
+        }
+
+        public String getR2PublicBucket() {
+            return r2PublicBucket;
+        }
+
+        public void setR2PublicBucket(String r2PublicBucket) {
+            this.r2PublicBucket = r2PublicBucket;
+        }
+
+        public String getCdnBaseUrl() {
+            return cdnBaseUrl;
+        }
+
+        public void setCdnBaseUrl(String cdnBaseUrl) {
+            this.cdnBaseUrl = cdnBaseUrl;
+        }
+
+        public String getCdnPilotSiteIds() {
+            return cdnPilotSiteIds;
+        }
+
+        public void setCdnPilotSiteIds(String cdnPilotSiteIds) {
+            this.cdnPilotSiteIds = cdnPilotSiteIds;
+        }
+
+        public boolean isCdnRevocationGuaranteed() {
+            return cdnRevocationGuaranteed;
+        }
+
+        public void setCdnRevocationGuaranteed(boolean cdnRevocationGuaranteed) {
+            this.cdnRevocationGuaranteed = cdnRevocationGuaranteed;
+        }
+
+        public boolean isDualWriteLocalOnR2() {
+            return dualWriteLocalOnR2;
+        }
+
+        public void setDualWriteLocalOnR2(boolean dualWriteLocalOnR2) {
+            this.dualWriteLocalOnR2 = dualWriteLocalOnR2;
+        }
+
+        public long getR2TimeoutMs() {
+            return r2TimeoutMs;
+        }
+
+        public void setR2TimeoutMs(long r2TimeoutMs) {
+            this.r2TimeoutMs = r2TimeoutMs;
+        }
+
+        public int getR2MaxRetries() {
+            return r2MaxRetries;
+        }
+
+        public void setR2MaxRetries(int r2MaxRetries) {
+            this.r2MaxRetries = r2MaxRetries;
+        }
+
+        /** 是否处于 R2 远端对象存储模式 */
+        public boolean isR2Mode() {
+            return "r2".equalsIgnoreCase(mode) && r2Endpoint != null && !r2Endpoint.isBlank();
+        }
+
+        /** 判断指定站点是否在 CDN 试点范围内 */
+        public boolean isSiteInCdnPilot(Long siteId) {
+            if (siteId == null) {
+                return false;
+            }
+            if (cdnPilotSiteIds == null || cdnPilotSiteIds.isBlank()) {
+                return true;
+            }
+            String target = String.valueOf(siteId);
+            return Arrays.stream(cdnPilotSiteIds.split(","))
+                    .map(String::trim)
+                    .anyMatch(target::equals);
         }
     }
 

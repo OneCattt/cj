@@ -7,6 +7,7 @@ import com.cj.cms.entity.SitePublicMediaRef;
 import com.cj.cms.mapper.SiteArticleMapper;
 import com.cj.cms.mapper.SiteProductMapper;
 import com.cj.cms.mapper.SitePublicMediaRefMapper;
+import com.cj.cms.storage.MediaStorageGateway;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -43,6 +44,7 @@ public class PublicMediaRefIndexService implements ApplicationRunner {
     private final SitePublicMediaRefMapper refMapper;
     private final SiteProductMapper productMapper;
     private final SiteArticleMapper articleMapper;
+    private final MediaStorageGateway mediaStorageGateway;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
@@ -53,12 +55,14 @@ public class PublicMediaRefIndexService implements ApplicationRunner {
             SitePublicMediaRefMapper refMapper,
             SiteProductMapper productMapper,
             SiteArticleMapper articleMapper,
+            MediaStorageGateway mediaStorageGateway,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper
     ) {
         this.refMapper = refMapper;
         this.productMapper = productMapper;
         this.articleMapper = articleMapper;
+        this.mediaStorageGateway = mediaStorageGateway;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
     }
@@ -166,12 +170,14 @@ public class PublicMediaRefIndexService implements ApplicationRunner {
         );
 
         Set<Long> keptAssetIds = new LinkedHashSet<>();
+        Set<Long> removedAssetIds = new LinkedHashSet<>();
         for (SitePublicMediaRef row : existing) {
             if (!targetSet.contains(row.getAssetId())) {
                 row.setUpdateUserId(opId);
                 row.setUpdateTime(now);
                 refMapper.updateById(row);
                 refMapper.deleteById(row.getId()); // 逻辑删除 is_deleted=1
+                removedAssetIds.add(row.getAssetId());
             } else {
                 keptAssetIds.add(row.getAssetId());
                 if (row.getPublishedVersionNo() == null || row.getPublishedVersionNo() != publishedVersionNo) {
@@ -180,6 +186,13 @@ public class PublicMediaRefIndexService implements ApplicationRunner {
                     row.setUpdateTime(now);
                     refMapper.updateById(row);
                 }
+            }
+        }
+
+        // 若某素材在该站点下已无任何有效公开引用，立即撤销其独立公开展示桶中的对象（#78）
+        for (Long removedAssetId : removedAssetIds) {
+            if (!isAssetPublishedOnSite(siteId, removedAssetId)) {
+                mediaStorageGateway.revokePublishedDisplayForSiteAsset(workspaceId, siteId, removedAssetId);
             }
         }
 

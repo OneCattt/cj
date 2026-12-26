@@ -13,7 +13,7 @@ import com.cj.cms.mapper.SiteVisitEventMapper;
 import com.cj.cms.security.AuthPrincipal;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayOutputStream;
@@ -28,9 +28,8 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -39,9 +38,13 @@ import java.util.regex.Pattern;
 
 /**
  * 逐页访问与来源分析（#66）、工作空间询盘转化看板（#67）及按站点时区导出访问明细（#68）服务。
+ * Issue #77：全部统计聚合与明细分页下推至数据库，Excel 导出采用游标分批 + SXSSFWorkbook 流式写入控制内存。
  */
 @Service
 public class SiteAnalyticsService {
+
+    private static final int EXPORT_BATCH_SIZE = 500;
+    private static final int EXPORT_STREAM_WINDOW_ROWS = 100;
 
     private static final DateTimeFormatter LOCAL_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final Pattern BOT_UA_PATTERN = Pattern.compile(
@@ -173,7 +176,7 @@ public class SiteAnalyticsService {
     }
 
     /**
-     * #66 & #68：按站点时区查询逐页访问分析（时段、路径、地区、设备、来源、PV、UV、AI 引荐与爬虫独立统计）。
+     * #66、#68 & #77：按站点时区查询逐页访问分析（聚合计算全部下推数据库，不加载整段原始明细）。
      */
     public Map<String, Object> getSiteAnalyticsSummary(
             Long siteId,
@@ -186,45 +189,50 @@ public class SiteAnalyticsService {
         ZoneId zone = resolveZone(site.getTimezone());
         UtcRange range = resolveUtcRange(startDate, endDate, zone);
 
-        List<SiteVisitEvent> events = querySiteEvents(site.getId(), range);
-        long pv = 0L;
-        long crawlerHits = 0L;
-        long aiReferralPv = 0L;
-        Set<String> uvSet = new HashSet<>();
-        Map<String, Long> byPathPv = new LinkedHashMap<>();
-        Map<String, Set<String>> byPathUv = new HashMap<>();
-        Map<String, Long> bySource = new LinkedHashMap<>();
-        Map<String, Long> byDevice = new LinkedHashMap<>();
-        Map<String, Long> byRegion = new LinkedHashMap<>();
-        Map<String, Long> byDate = new LinkedHashMap<>();
+        Map<String, Object> totals = visitMapper.aggregateHumanTotals(site.getId(), range.startUtc(), range.endExclusiveUtc());
+        long pv = readLong(totals, "pv");
+        long uv = readLong(totals, "uv");
+        long aiReferralPv = readLong(totals, "aiReferralPv");
+        long crawlerHits = visitMapper.countCrawlerHits(site.getId(), range.startUtc(), range.endExclusiveUtc());
 
-        for (SiteVisitEvent ev : events) {
-            if (ev.getIsBot() != null && ev.getIsBot() == 1) {
-                crawlerHits++;
-                bySource.merge("CRAWLER", 1L, Long::sum);
-                continue;
-            }
-            pv++;
-            uvSet.add(ev.getVisitorId());
-            if ("AI_REFERRAL".equals(ev.getTrafficSource())) {
-                aiReferralPv++;
-            }
-            byPathPv.merge(ev.getPagePath(), 1L, Long::sum);
-            byPathUv.computeIfAbsent(ev.getPagePath(), k -> new HashSet<>()).add(ev.getVisitorId());
-            bySource.merge(ev.getTrafficSource(), 1L, Long::sum);
-            byDevice.merge(ev.getDeviceType(), 1L, Long::sum);
-            byRegion.merge(ev.getCountryRegion(), 1L, Long::sum);
-            String localDay = ev.getOccurredAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(zone).toLocalDate().toString();
-            byDate.merge(localDay, 1L, Long::sum);
-        }
-
-        List<Map<String, Object>> pageStats = byPathPv.entrySet().stream()
-                .map(e -> Map.<String, Object>of(
-                        "path", e.getKey(),
-                        "pv", e.getValue(),
-                        "uv", byPathUv.getOrDefault(e.getKey(), Set.of()).size()
+        List<Map<String, Object>> pageStats = visitMapper.aggregateByPage(site.getId(), range.startUtc(), range.endExclusiveUtc())
+                .stream()
+                .map(row -> Map.<String, Object>of(
+                        "path", readString(row, "pagePath"),
+                        "pv", readLong(row, "pv"),
+                        "uv", readLong(row, "uv")
                 ))
                 .toList();
+
+        Map<String, Long> bySource = toBucketCountMap(
+                visitMapper.aggregateBySource(site.getId(), range.startUtc(), range.endExclusiveUtc())
+        );
+        if (crawlerHits > 0L) {
+            bySource.merge("CRAWLER", crawlerHits, Long::sum);
+        }
+
+        Map<String, Long> byDevice = toBucketCountMap(
+                visitMapper.aggregateByDevice(site.getId(), range.startUtc(), range.endExclusiveUtc())
+        );
+        Map<String, Long> byRegion = toBucketCountMap(
+                visitMapper.aggregateByRegion(site.getId(), range.startUtc(), range.endExclusiveUtc())
+        );
+
+        Map<String, Long> byDate = new LinkedHashMap<>();
+        for (Map<String, Object> row : visitMapper.aggregateHumanByUtcQuarterHour(site.getId(), range.startUtc(), range.endExclusiveUtc())) {
+            int yr = (int) readLong(row, "yr");
+            int mo = (int) readLong(row, "mo");
+            int dy = (int) readLong(row, "dy");
+            int hr = (int) readLong(row, "hr");
+            int qtr = (int) readLong(row, "qtr");
+            long cnt = readLong(row, "cnt");
+            if (yr <= 0 || mo <= 0 || dy <= 0 || cnt <= 0L) {
+                continue;
+            }
+            LocalDateTime utcBucket = LocalDateTime.of(yr, mo, dy, hr, Math.min(45, Math.max(0, qtr * 15)));
+            String localDay = utcBucket.atOffset(ZoneOffset.UTC).atZoneSameInstant(zone).toLocalDate().toString();
+            byDate.merge(localDay, cnt, Long::sum);
+        }
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("siteId", String.valueOf(site.getId()));
@@ -232,7 +240,7 @@ public class SiteAnalyticsService {
         resp.put("startDate", range.startDateStr());
         resp.put("endDate", range.endDateStr());
         resp.put("pv", pv);
-        resp.put("uv", uvSet.size());
+        resp.put("uv", uv);
         resp.put("aiReferralPv", aiReferralPv);
         resp.put("crawlerHits", crawlerHits);
         resp.put("byPage", pageStats);
@@ -244,7 +252,7 @@ public class SiteAnalyticsService {
     }
 
     /**
-     * #68：分页查询按站点时区过滤后的访问明细列表。
+     * #68 & #77：数据库层分页查询按站点时区过滤后的访问明细列表（稳定排序 occurred_at DESC, id DESC）。
      */
     public Map<String, Object> listSiteVisits(
             Long siteId,
@@ -259,13 +267,15 @@ public class SiteAnalyticsService {
         ZoneId zone = resolveZone(site.getTimezone());
         UtcRange range = resolveUtcRange(startDate, endDate, zone);
 
-        List<SiteVisitEvent> all = querySiteEvents(site.getId(), range);
         int safePage = Math.max(1, page);
         int safeSize = Math.min(100, Math.max(1, pageSize));
-        int from = Math.min((safePage - 1) * safeSize, all.size());
-        int to = Math.min(from + safeSize, all.size());
+        long total = visitMapper.countSiteVisits(site.getId(), range.startUtc(), range.endExclusiveUtc());
+        int offset = (safePage - 1) * safeSize;
+        List<SiteVisitEvent> pageRows = offset >= total
+                ? List.of()
+                : visitMapper.selectSiteVisitsPage(site.getId(), range.startUtc(), range.endExclusiveUtc(), safeSize, offset);
 
-        List<Map<String, Object>> items = all.subList(from, to).stream().map(ev -> {
+        List<Map<String, Object>> items = pageRows.stream().map(ev -> {
             ZonedDateTime localTime = ev.getOccurredAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(zone);
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", String.valueOf(ev.getId()));
@@ -286,7 +296,7 @@ public class SiteAnalyticsService {
         return Map.of(
                 "siteId", String.valueOf(site.getId()),
                 "timezone", zone.getId(),
-                "total", all.size(),
+                "total", total,
                 "page", safePage,
                 "pageSize", safeSize,
                 "items", items
@@ -294,49 +304,80 @@ public class SiteAnalyticsService {
     }
 
     /**
-     * #68：按站点时区全量导出符合日期筛选条件的访问明细 Excel（包含跨分页全部数据，且 UTC 时间点不变）。
+     * #68 & #77：按站点时区全量流式导出访问明细 Excel（游标分批读取 + SXSSFWorkbook 恒定内存窗口，覆盖跨分页全部范围且 UTC 时间点不变）。
      */
     public byte[] exportSiteVisitsExcel(Long siteId, String startDate, String endDate, AuthPrincipal principal) {
         Long workspaceId = requireWorkspaceId(principal);
         Site site = findOwnedSite(siteId, workspaceId);
         ZoneId zone = resolveZone(site.getTimezone());
         UtcRange range = resolveUtcRange(startDate, endDate, zone);
-        List<SiteVisitEvent> all = querySiteEvents(site.getId(), range);
 
-        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        SXSSFWorkbook wb = new SXSSFWorkbook(EXPORT_STREAM_WINDOW_ROWS);
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Sheet sheet = wb.createSheet("访问明细");
             Row header = sheet.createRow(0);
             String[] cols = {"事件ID", "当地日期(" + zone.getId() + ")", "当地时间(" + zone.getId() + ")", "UTC时间点", "路径", "访客ID", "来源类型", "来源域名", "地区", "设备", "是否爬虫"};
-            for (int i = 0; i < cols.length; i++) header.createCell(i).setCellValue(cols[i]);
+            for (int i = 0; i < cols.length; i++) {
+                header.createCell(i).setCellValue(cols[i]);
+            }
 
             int r = 1;
-            for (SiteVisitEvent ev : all) {
-                ZonedDateTime local = ev.getOccurredAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(zone);
-                Row row = sheet.createRow(r++);
-                row.createCell(0).setCellValue(String.valueOf(ev.getId()));
-                row.createCell(1).setCellValue(local.toLocalDate().toString());
-                row.createCell(2).setCellValue(local.format(LOCAL_FMT));
-                row.createCell(3).setCellValue(ev.getOccurredAt().toString() + "Z");
-                row.createCell(4).setCellValue(ev.getPagePath());
-                row.createCell(5).setCellValue(ev.getVisitorId());
-                row.createCell(6).setCellValue(ev.getTrafficSource());
-                row.createCell(7).setCellValue(ev.getReferrerHost());
-                row.createCell(8).setCellValue(ev.getCountryRegion());
-                row.createCell(9).setCellValue(ev.getDeviceType());
-                row.createCell(10).setCellValue(ev.getIsBot() != null && ev.getIsBot() == 1 ? "是" : "否");
+            LocalDateTime cursorTime = null;
+            Long cursorId = null;
+            while (true) {
+                List<SiteVisitEvent> batch = visitMapper.selectSiteVisitsBatch(
+                        site.getId(),
+                        range.startUtc(),
+                        range.endExclusiveUtc(),
+                        cursorTime,
+                        cursorId,
+                        EXPORT_BATCH_SIZE
+                );
+                if (batch.isEmpty()) {
+                    break;
+                }
+                for (SiteVisitEvent ev : batch) {
+                    ZonedDateTime local = ev.getOccurredAt().atOffset(ZoneOffset.UTC).atZoneSameInstant(zone);
+                    Row row = sheet.createRow(r++);
+                    row.createCell(0).setCellValue(String.valueOf(ev.getId()));
+                    row.createCell(1).setCellValue(local.toLocalDate().toString());
+                    row.createCell(2).setCellValue(local.format(LOCAL_FMT));
+                    row.createCell(3).setCellValue(ev.getOccurredAt().toString() + "Z");
+                    row.createCell(4).setCellValue(ev.getPagePath());
+                    row.createCell(5).setCellValue(ev.getVisitorId());
+                    row.createCell(6).setCellValue(ev.getTrafficSource());
+                    row.createCell(7).setCellValue(ev.getReferrerHost());
+                    row.createCell(8).setCellValue(ev.getCountryRegion());
+                    row.createCell(9).setCellValue(ev.getDeviceType());
+                    row.createCell(10).setCellValue(ev.getIsBot() != null && ev.getIsBot() == 1 ? "是" : "否");
+                }
+                if (batch.size() < EXPORT_BATCH_SIZE) {
+                    break;
+                }
+                SiteVisitEvent last = batch.get(batch.size() - 1);
+                cursorTime = last.getOccurredAt();
+                cursorId = last.getId();
             }
             wb.write(out);
             return out.toByteArray();
         } catch (IOException ex) {
             throw BusinessException.badRequest("导出访问明细 Excel 失败");
+        } finally {
+            wb.dispose();
+            try {
+                wb.close();
+            } catch (IOException ignored) {
+                // 忽略临时文件清理关闭异常
+            }
         }
     }
 
     /**
-     * #67：工作空间询盘转化看板：
-     * - 汇总所选站点 UV（按站点分别统计后相加：同一访客访问两个站点合计 2 UV）；
+     * #67 & #77：工作空间询盘转化看板（全部按授权站点下推数据库聚合，保留原有统计口径）：
+     * - 汇总所选站点 UV（按站点分别在周期内去重后相加：同一访客访问 A/B 两站合计 2 UV，绝不跨站去重或相加每日 UV）；
      * - 汇总询盘访客数（同站同一访客/邮箱多次提交仅计 1 个询盘访客，重复提交不重复计人）；
-     * - 转化率 = round(inquiryVisitorCount * 100 / totalUv, 2)（如 5 / 120 = 4.17%）。
+     * - 转化率 = round(inquiryVisitorCount * 100 / totalUv, 2)（零分母返回 0.00）；
+     * - 若传入不属于当前工作空间的越权 siteId，直接拒绝访问（403）。
      */
     public Map<String, Object> getWorkspaceConversionDashboard(
             List<Long> selectedSiteIds,
@@ -350,9 +391,25 @@ public class SiteAnalyticsService {
                         .eq(Site::getWorkspaceId, workspaceId)
                         .orderByAsc(Site::getId)
         );
-        List<Site> targetSites = (selectedSiteIds == null || selectedSiteIds.isEmpty())
-                ? wsSites
-                : wsSites.stream().filter(s -> selectedSiteIds.contains(s.getId())).toList();
+        Map<Long, Site> ownedSiteMap = new LinkedHashMap<>();
+        for (Site s : wsSites) {
+            ownedSiteMap.put(s.getId(), s);
+        }
+
+        List<Site> targetSites;
+        if (selectedSiteIds == null || selectedSiteIds.isEmpty()) {
+            targetSites = wsSites;
+        } else {
+            Set<Long> dedupIds = new LinkedHashSet<>(selectedSiteIds);
+            targetSites = new ArrayList<>(dedupIds.size());
+            for (Long reqSiteId : dedupIds) {
+                Site owned = ownedSiteMap.get(reqSiteId);
+                if (owned == null) {
+                    throw BusinessException.forbidden("包含无权访问的站点: " + reqSiteId);
+                }
+                targetSites.add(owned);
+            }
+        }
 
         long totalPv = 0L;
         long totalUv = 0L;
@@ -364,35 +421,17 @@ public class SiteAnalyticsService {
             ZoneId zone = resolveZone(site.getTimezone());
             UtcRange range = resolveUtcRange(startDate, endDate, zone);
 
-            List<SiteVisitEvent> visits = querySiteEvents(site.getId(), range);
-            long sitePv = 0L;
-            Set<String> siteUvSet = new HashSet<>();
-            for (SiteVisitEvent ev : visits) {
-                if (ev.getIsBot() != null && ev.getIsBot() == 1) continue;
-                sitePv++;
-                siteUvSet.add(ev.getVisitorId());
-            }
+            Map<String, Object> visitAgg = visitMapper.aggregateHumanTotals(site.getId(), range.startUtc(), range.endExclusiveUtc());
+            long sitePv = readLong(visitAgg, "pv");
+            long siteUv = readLong(visitAgg, "uv");
 
-            LambdaQueryWrapper<SiteInquiry> iqQuery = new LambdaQueryWrapper<SiteInquiry>()
-                    .eq(SiteInquiry::getWorkspaceId, workspaceId)
-                    .eq(SiteInquiry::getSiteId, site.getId());
-            if (range.startUtc() != null) iqQuery.ge(SiteInquiry::getCreateTime, range.startUtc());
-            if (range.endExclusiveUtc() != null) iqQuery.lt(SiteInquiry::getCreateTime, range.endExclusiveUtc());
-            List<SiteInquiry> inquiries = inquiryMapper.selectList(iqQuery);
+            Map<String, Object> iqAgg = inquiryMapper.aggregateSiteConversion(workspaceId, site.getId(), range.startUtc(), range.endExclusiveUtc());
+            long siteInquiries = readLong(iqAgg, "inquiryCount");
+            long siteIqVisitors = readLong(iqAgg, "inquiryVisitorCount");
 
-            Set<String> inquiryVisitorKeys = new HashSet<>();
-            for (SiteInquiry iq : inquiries) {
-                String dedupKey = (iq.getVisitorKey() != null && !iq.getVisitorKey().isBlank())
-                        ? "vk:" + iq.getVisitorKey().trim()
-                        : "em:" + (iq.getBuyerEmail() == null ? String.valueOf(iq.getId()) : iq.getBuyerEmail().trim().toLowerCase(Locale.ROOT));
-                inquiryVisitorKeys.add(dedupKey);
-            }
-
-            long siteUv = siteUvSet.size();
-            long siteIqVisitors = inquiryVisitorKeys.size();
             totalPv += sitePv;
             totalUv += siteUv;
-            totalInquiries += inquiries.size();
+            totalInquiries += siteInquiries;
             totalInquiryVisitors += siteIqVisitors;
 
             perSiteBreakdown.add(Map.of(
@@ -400,7 +439,7 @@ public class SiteAnalyticsService {
                     "siteName", site.getName(),
                     "pv", sitePv,
                     "uv", siteUv,
-                    "inquiryCount", inquiries.size(),
+                    "inquiryCount", siteInquiries,
                     "inquiryVisitorCount", siteIqVisitors,
                     "conversionRatePercent", calcRate(siteIqVisitors, siteUv)
             ));
@@ -417,6 +456,63 @@ public class SiteAnalyticsService {
         return result;
     }
 
+    private Map<String, Long> toBucketCountMap(List<Map<String, Object>> rows) {
+        Map<String, Long> map = new LinkedHashMap<>();
+        if (rows == null) {
+            return map;
+        }
+        for (Map<String, Object> row : rows) {
+            String key = readString(row, "bucketKey");
+            long cnt = readLong(row, "cnt");
+            if (!key.isEmpty() && cnt > 0L) {
+                map.put(key, cnt);
+            }
+        }
+        return map;
+    }
+
+    private long readLong(Map<String, Object> row, String key) {
+        if (row == null) {
+            return 0L;
+        }
+        Object v = findIgnoreCase(row, key);
+        if (v instanceof Number n) {
+            return n.longValue();
+        }
+        if (v != null) {
+            try {
+                return Long.parseLong(String.valueOf(v));
+            } catch (NumberFormatException ignored) {
+                return 0L;
+            }
+        }
+        return 0L;
+    }
+
+    private String readString(Map<String, Object> row, String key) {
+        if (row == null) {
+            return "";
+        }
+        Object v = findIgnoreCase(row, key);
+        return v == null ? "" : String.valueOf(v);
+    }
+
+    private Object findIgnoreCase(Map<String, Object> row, String key) {
+        if (row.containsKey(key)) {
+            return row.get(key);
+        }
+        String upper = key.toUpperCase(Locale.ROOT);
+        if (row.containsKey(upper)) {
+            return row.get(upper);
+        }
+        for (Map.Entry<String, Object> entry : row.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(key)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
     private BigDecimal calcRate(long numerator, long denominator) {
         if (denominator <= 0L) {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -424,15 +520,6 @@ public class SiteAnalyticsService {
         return BigDecimal.valueOf(numerator)
                 .multiply(BigDecimal.valueOf(100))
                 .divide(BigDecimal.valueOf(denominator), 2, RoundingMode.HALF_UP);
-    }
-
-    private List<SiteVisitEvent> querySiteEvents(Long siteId, UtcRange range) {
-        LambdaQueryWrapper<SiteVisitEvent> q = new LambdaQueryWrapper<SiteVisitEvent>()
-                .eq(SiteVisitEvent::getSiteId, siteId);
-        if (range.startUtc() != null) q.ge(SiteVisitEvent::getOccurredAt, range.startUtc());
-        if (range.endExclusiveUtc() != null) q.lt(SiteVisitEvent::getOccurredAt, range.endExclusiveUtc());
-        q.orderByDesc(SiteVisitEvent::getOccurredAt).orderByDesc(SiteVisitEvent::getId);
-        return visitMapper.selectList(q);
     }
 
     private boolean isSiteOwnHost(Site site, String host) {

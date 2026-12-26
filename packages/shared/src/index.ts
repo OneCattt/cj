@@ -3,12 +3,21 @@ export {
   BLOCK_CATALOG_MAP,
   BLOCK_CATEGORY_LABELS,
   createBlockFromCatalog,
-} from './block-catalog';
+} from './block-catalog.js';
 export type {
   BlockCatalogItem,
   BlockCategoryKey,
   BlockEditableField,
-} from './block-catalog';
+} from './block-catalog.js';
+export {
+  CJ_LEGACY_BLOCK_TYPE,
+  cjBlocksToPuckData,
+  cjBlockToPuckItem,
+  puckDataToCjBlocks,
+  puckItemToCjBlock,
+  viewportWidthToDevice,
+} from './puck-adapter.js';
+export type { PuckComponentItem, PuckPageData } from './puck-adapter.js';
 
 export interface ApiResponse<T> {
   code: number;

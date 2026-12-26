@@ -742,6 +742,8 @@ export default function App() {
                 token={token}
                 siteId={siteDetail.site.id}
                 pageId={editingPageId}
+                sitePages={siteDetail.pages}
+                onSelectPage={(nextId) => setEditingPageId(nextId)}
                 onClose={() => setEditingPageId(null)}
                 onAuthExpired={handleLogout}
                 onChanged={refreshActiveSiteAndWorkspace}

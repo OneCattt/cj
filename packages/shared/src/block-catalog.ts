@@ -1,4 +1,4 @@
-import type { PageBlock } from './index';
+import type { PageBlock } from './index.js';
 
 export type BlockCategoryKey =
   | 'navigation'

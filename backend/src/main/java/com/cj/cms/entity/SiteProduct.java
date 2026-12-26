@@ -57,6 +57,30 @@ public class SiteProduct {
     /** 已发布产品快照 JSON，未发布时为空 */
     private String publishedSnapshotJson;
 
+    /** 已发布产品名称（物化查询列，草稿修改不触碰，Issue #76） */
+    private String publishedName;
+
+    /** 已发布产品型号（物化查询列） */
+    private String publishedModelNo;
+
+    /** 已发布产品分类名称（物化查询列） */
+    private String publishedCategoryName;
+
+    /** 已发布产品分类 Slug（物化查询列） */
+    private String publishedCategorySlug;
+
+    /** 已发布产品标签 JSON（物化查询列） */
+    private String publishedTagsJson;
+
+    /** 已发布产品摘要（物化查询列） */
+    private String publishedSummary;
+
+    /** 已发布封面图素材 ID（物化查询列） */
+    private Long publishedCoverAssetId;
+
+    /** 已发布图片张数（物化查询列） */
+    private Integer publishedImageCount;
+
     /** 最近一次发布时间（UTC），未发布时为空 */
     private LocalDateTime lastPublishedTime;
 
@@ -257,4 +281,21 @@ public class SiteProduct {
     public void setIsDeleted(Integer isDeleted) {
         this.isDeleted = isDeleted;
     }
+
+    public String getPublishedName() { return publishedName; }
+    public void setPublishedName(String publishedName) { this.publishedName = publishedName; }
+    public String getPublishedModelNo() { return publishedModelNo; }
+    public void setPublishedModelNo(String publishedModelNo) { this.publishedModelNo = publishedModelNo; }
+    public String getPublishedCategoryName() { return publishedCategoryName; }
+    public void setPublishedCategoryName(String publishedCategoryName) { this.publishedCategoryName = publishedCategoryName; }
+    public String getPublishedCategorySlug() { return publishedCategorySlug; }
+    public void setPublishedCategorySlug(String publishedCategorySlug) { this.publishedCategorySlug = publishedCategorySlug; }
+    public String getPublishedTagsJson() { return publishedTagsJson; }
+    public void setPublishedTagsJson(String publishedTagsJson) { this.publishedTagsJson = publishedTagsJson; }
+    public String getPublishedSummary() { return publishedSummary; }
+    public void setPublishedSummary(String publishedSummary) { this.publishedSummary = publishedSummary; }
+    public Long getPublishedCoverAssetId() { return publishedCoverAssetId; }
+    public void setPublishedCoverAssetId(Long publishedCoverAssetId) { this.publishedCoverAssetId = publishedCoverAssetId; }
+    public Integer getPublishedImageCount() { return publishedImageCount; }
+    public void setPublishedImageCount(Integer publishedImageCount) { this.publishedImageCount = publishedImageCount; }
 }

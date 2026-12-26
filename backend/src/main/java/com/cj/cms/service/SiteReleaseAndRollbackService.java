@@ -448,6 +448,7 @@ public class SiteReleaseAndRollbackService {
             product.setPublishStatus(STATUS_PUBLISHED);
             product.setPublishedVersionNo(target.getVersionNo());
             product.setPublishedSnapshotJson(snapshotJson);
+            productPublishService.applyPublishedProjectionFromSnapshotJson(product, snapshotJson);
             product.setLastPublishedTime(now);
             if (request.isSyncDraft()) {
                 product.setName(target.getNameSnapshot());
@@ -640,10 +641,12 @@ public class SiteReleaseAndRollbackService {
                     pr.setPublishedSnapshotJson(snapshotJson);
                     pr.setPublishedVersionNo(sp.path("versionNo").asInt(1));
                     pr.setPublishStatus(STATUS_PUBLISHED);
+                    productPublishService.applyPublishedProjectionFromSnapshotJson(pr, snapshotJson);
                     ensureProductSnapshotJsonImagesPublic(snapshotJson, principal.userId());
                 } else {
                     pr.setPublishedSnapshotJson(null);
                     pr.setPublishStatus(STATUS_DRAFT);
+                    productPublishService.clearPublishedProjection(pr);
                 }
                 pr.setUpdateUserId(principal.userId());
                 pr.setUpdateTime(now);
@@ -812,6 +815,7 @@ public class SiteReleaseAndRollbackService {
 
             product.setPublishStatus(STATUS_DRAFT);
             product.setPublishedSnapshotJson(null);
+            productPublishService.clearPublishedProjection(product);
             product.setUpdateUserId(principal.userId());
             product.setUpdateTime(now);
             productMapper.updateById(product);

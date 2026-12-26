@@ -31,6 +31,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -54,7 +56,7 @@ import java.util.stream.Collectors;
  * 单独发布单个产品绝不触碰其他草稿产品或页面草稿；发布失败整体回滚并保留上一版线上快照。
  */
 @Service
-public class ProductPublishService {
+public class ProductPublishService implements ApplicationRunner {
 
     private static final Logger log = LoggerFactory.getLogger(ProductPublishService.class);
     private static final String STATUS_ACTIVE = "ACTIVE";
@@ -175,6 +177,7 @@ public class ProductPublishService {
             product.setPublishStatus(STATUS_PUBLISHED);
             product.setPublishedVersionNo(nextVersion);
             product.setPublishedSnapshotJson(snapshotJson);
+            applyPublishedProjection(product, snapshot);
             product.setLastPublishedTime(now);
             product.setUpdateUserId(principal.userId());
             product.setUpdateTime(now);
@@ -221,8 +224,101 @@ public class ProductPublishService {
     }
 
     /**
-     * 按域名、分类、标签、关键词与分页参数解析公开产品列表（Issue #14 · Q11、Q49）。
-     * 跨页筛选严格覆盖全部已发布快照，且包含已维护的空分类以展示可识别空状态。
+     * 启动时自动为存量已发布但尚未回填物化查询列的产品补齐 published_* 字段（幂等分批，#76）。
+     */
+    @Override
+    public void run(ApplicationArguments args) {
+        int updated = backfillPublishedProjectionColumns(200);
+        if (updated > 0) {
+            log.info("启动自动回填产品已发布物化查询列完成: updated={}", updated);
+        }
+    }
+
+    /**
+     * 按批次将存量已发布产品的 published_snapshot_json 回填至物化查询列（幂等可重跑，#76）。
+     */
+    public int backfillPublishedProjectionColumns(int batchSize) {
+        int safeBatch = Math.max(50, Math.min(1000, batchSize));
+        int updated = 0;
+        Long lastId = 0L;
+        while (true) {
+            List<SiteProduct> chunk = siteProductMapper.selectList(
+                    new LambdaQueryWrapper<SiteProduct>()
+                            .eq(SiteProduct::getPublishStatus, STATUS_PUBLISHED)
+                            .isNotNull(SiteProduct::getPublishedSnapshotJson)
+                            .and(w -> w.isNull(SiteProduct::getPublishedName).or().eq(SiteProduct::getPublishedName, ""))
+                            .gt(SiteProduct::getId, lastId)
+                            .orderByAsc(SiteProduct::getId)
+                            .last("LIMIT " + safeBatch)
+            );
+            if (chunk.isEmpty()) break;
+            for (SiteProduct p : chunk) {
+                PublishedProductSnapshot snap = readSnapshot(p.getPublishedSnapshotJson());
+                if (snap != null) {
+                    applyPublishedProjection(p, snap);
+                    siteProductMapper.updateById(p);
+                    updated++;
+                }
+            }
+            lastId = chunk.get(chunk.size() - 1).getId();
+        }
+        return updated;
+    }
+
+    /**
+     * 同步产品实体的已发布物化查询列（供单独发布、版本回退、整站回退调用，草稿编辑绝不调用，#76）。
+     */
+    public void applyPublishedProjectionFromSnapshotJson(SiteProduct product, String snapshotJson) {
+        PublishedProductSnapshot snap = readSnapshot(snapshotJson);
+        if (snap == null) {
+            clearPublishedProjection(product);
+            return;
+        }
+        applyPublishedProjection(product, snap);
+    }
+
+    /**
+     * 清空产品已发布物化查询列（用于安全下架与整站回退至未发布态，#76）。
+     */
+    public void clearPublishedProjection(SiteProduct product) {
+        product.setPublishedName("");
+        product.setPublishedModelNo("");
+        product.setPublishedCategoryName("");
+        product.setPublishedCategorySlug("");
+        product.setPublishedTagsJson("[]");
+        product.setPublishedSummary("");
+        product.setPublishedCoverAssetId(null);
+        product.setPublishedImageCount(0);
+    }
+
+    private void applyPublishedProjection(SiteProduct product, PublishedProductSnapshot snapshot) {
+        String pName = snapshot.name() == null ? "" : snapshot.name().trim();
+        String pModel = snapshot.modelNo() == null ? "" : snapshot.modelNo().trim();
+        String pCat = snapshot.categoryName() == null ? "" : snapshot.categoryName().trim();
+        List<String> pTags = snapshot.tags() == null ? List.of() : snapshot.tags();
+        List<SnapshotImage> imgs = snapshot.images() == null ? List.of() : snapshot.images();
+
+        product.setPublishedName(pName.length() > 255 ? pName.substring(0, 255) : pName);
+        product.setPublishedModelNo(pModel.length() > 128 ? pModel.substring(0, 128) : pModel);
+        product.setPublishedCategoryName(pCat.length() > 128 ? pCat.substring(0, 128) : pCat);
+        product.setPublishedCategorySlug(pCat.isEmpty() ? "" : WorkspaceProductService.slugify(pCat));
+        product.setPublishedTagsJson(writeJson(pTags));
+        product.setPublishedSummary(buildSummary(snapshot.description()));
+        product.setPublishedImageCount(imgs.size());
+        if (!imgs.isEmpty()) {
+            try {
+                product.setPublishedCoverAssetId(Long.parseLong(imgs.get(0).assetId()));
+            } catch (NumberFormatException ex) {
+                product.setPublishedCoverAssetId(null);
+            }
+        } else {
+            product.setPublishedCoverAssetId(null);
+        }
+    }
+
+    /**
+     * 按域名、分类、标签、关键词与分页参数解析公开产品列表（Issue #14、#76 · Q11、Q49）。
+     * 全部筛选、总数统计与分页均在数据库层基于 published_* 物化列完成，仅加载当页明细且绝不暴露草稿修改。
      */
     public PublicProductListResponse resolvePublicProducts(
             String rawHost,
@@ -241,12 +337,7 @@ public class ProductPublishService {
         String tagFilter = tag == null ? "" : tag.trim();
         String kwFilter = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
 
-        List<SiteProduct> publishedEntities = queryPublishedProducts(site.getId());
-        List<PublicProductListResponse.ProductItem> allPublished = publishedEntities.stream()
-                .map(this::toPublicListItem)
-                .filter(item -> item != null)
-                .toList();
-
+        long totalSitePublished = siteProductMapper.countPublishedFiltered(site.getId(), "", "", "", "");
         List<SiteProductCategory> managedCategories = categoryMapper.selectList(
                 new LambdaQueryWrapper<SiteProductCategory>()
                         .eq(SiteProductCategory::getSiteId, site.getId())
@@ -255,17 +346,24 @@ public class ProductPublishService {
         );
 
         boolean productsPagePublished = isProductsPagePublished(site.getId());
-        if (allPublished.isEmpty() && managedCategories.isEmpty() && !productsPagePublished) {
+        if (totalSitePublished == 0L && managedCategories.isEmpty() && !productsPagePublished) {
             throw BusinessException.notFound("当前站点尚未发布任何产品");
         }
 
-        // 统计各分类已发布产品数量，并合并已维护分类（包含 0 个产品的空分类）与已发布产品中的分类
-        Map<String, Long> publishedCountByLowerCat = allPublished.stream()
-                .filter(item -> item.getCategoryName() != null && !item.getCategoryName().isBlank())
-                .collect(Collectors.groupingBy(
-                        item -> item.getCategoryName().trim().toLowerCase(Locale.ROOT),
-                        Collectors.counting()
-                ));
+        // 1. 数据库层聚合分类计数，并合并已维护的空分类
+        Map<String, Long> publishedCountByLowerCat = new LinkedHashMap<>();
+        Map<String, String> originalCatNames = new LinkedHashMap<>();
+        for (Map<String, Object> row : siteProductMapper.aggregatePublishedCategoryCounts(site.getId())) {
+            Object rawName = row.get("categoryName") != null ? row.get("categoryName") : row.get("CATEGORYNAME");
+            Object rawCnt = row.get("cnt") != null ? row.get("cnt") : row.get("CNT");
+            if (rawName == null) continue;
+            String trimmed = String.valueOf(rawName).trim();
+            if (trimmed.isEmpty()) continue;
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            long cnt = rawCnt instanceof Number num ? num.longValue() : Long.parseLong(String.valueOf(rawCnt));
+            publishedCountByLowerCat.merge(lower, cnt, Long::sum);
+            originalCatNames.putIfAbsent(lower, trimmed);
+        }
 
         Map<String, ProductCategoryResponse> categoryMap = new LinkedHashMap<>();
         for (SiteProductCategory mc : managedCategories) {
@@ -278,10 +376,9 @@ public class ProductPublishService {
             dto.setProductCount(publishedCountByLowerCat.getOrDefault(lower, 0L));
             categoryMap.putIfAbsent(lower, dto);
         }
-        for (PublicProductListResponse.ProductItem item : allPublished) {
-            if (item.getCategoryName() == null || item.getCategoryName().isBlank()) continue;
-            String trimmed = item.getCategoryName().trim();
-            String lower = trimmed.toLowerCase(Locale.ROOT);
+        for (Map.Entry<String, String> e : originalCatNames.entrySet()) {
+            String lower = e.getKey();
+            String trimmed = e.getValue();
             categoryMap.computeIfAbsent(lower, k -> {
                 ProductCategoryResponse dto = new ProductCategoryResponse();
                 dto.setName(trimmed);
@@ -292,44 +389,32 @@ public class ProductPublishService {
             });
         }
 
+        // 2. 数据库层读取去重后的已发布标签
         LinkedHashSet<String> availableTags = new LinkedHashSet<>();
-        for (PublicProductListResponse.ProductItem item : allPublished) {
-            if (item.getTags() != null) {
-                availableTags.addAll(item.getTags());
-            }
+        for (String tagsJson : siteProductMapper.selectDistinctPublishedTagsJson(site.getId())) {
+            availableTags.addAll(readTagsJson(tagsJson));
         }
 
+        // 3. 数据库层精准筛选 COUNT + LIMIT/OFFSET 分页（仅加载当页数据，稳定排序）
         String catFilterLower = catFilter.toLowerCase(Locale.ROOT);
-        String tagFilterLower = tagFilter.toLowerCase(Locale.ROOT);
-        List<PublicProductListResponse.ProductItem> filtered = allPublished.stream().filter(item -> {
-            if (!catFilterLower.isEmpty()) {
-                String cName = item.getCategoryName() == null ? "" : item.getCategoryName().trim().toLowerCase(Locale.ROOT);
-                String cSlug = WorkspaceProductService.slugify(cName);
-                if (!cName.equals(catFilterLower) && !cSlug.equals(catFilterLower)) {
-                    return false;
-                }
-            }
-            if (!tagFilterLower.isEmpty()) {
-                boolean hasTag = item.getTags() != null && item.getTags().stream()
-                        .anyMatch(t -> t.toLowerCase(Locale.ROOT).equals(tagFilterLower));
-                if (!hasTag) {
-                    return false;
-                }
-            }
-            if (!kwFilter.isEmpty()) {
-                String text = ((item.getName() == null ? "" : item.getName()) + " "
-                        + (item.getModelNo() == null ? "" : item.getModelNo()) + " "
-                        + (item.getSummary() == null ? "" : item.getSummary())).toLowerCase(Locale.ROOT);
-                if (!text.contains(kwFilter)) {
-                    return false;
-                }
-            }
-            return true;
-        }).toList();
+        String catFilterSlug = catFilterLower.isEmpty() ? "" : WorkspaceProductService.slugify(catFilterLower);
+        String tagQuotePattern = tagFilter.isEmpty()
+                ? ""
+                : "%\"" + escapeLike(tagFilter.toLowerCase(Locale.ROOT)) + "\"%";
+        String kwPattern = kwFilter.isEmpty()
+                ? ""
+                : "%" + escapeLike(kwFilter) + "%";
 
-        int fromIndex = Math.min((safePage - 1) * safeSize, filtered.size());
-        int toIndex = Math.min(fromIndex + safeSize, filtered.size());
-        List<PublicProductListResponse.ProductItem> pageItems = filtered.subList(fromIndex, toIndex);
+        long filteredTotal = (catFilterLower.isEmpty() && tagQuotePattern.isEmpty() && kwPattern.isEmpty())
+                ? totalSitePublished
+                : siteProductMapper.countPublishedFiltered(site.getId(), catFilterLower, catFilterSlug, tagQuotePattern, kwPattern);
+
+        int offset = (safePage - 1) * safeSize;
+        List<PublicProductListResponse.ProductItem> pageItems = (filteredTotal == 0L || offset >= filteredTotal)
+                ? List.of()
+                : siteProductMapper.selectPublishedFilteredPage(
+                        site.getId(), catFilterLower, catFilterSlug, tagQuotePattern, kwPattern, safeSize, offset
+                ).stream().map(this::toPublicListItemFromProjection).toList();
 
         PublicProductListResponse resp = new PublicProductListResponse();
         resp.setSiteId(String.valueOf(site.getId()));
@@ -339,10 +424,10 @@ public class ProductPublishService {
         resp.setTimezone(site.getTimezone());
         resp.setThemeConfigJson(site.getThemeConfigJson());
         resp.setSiteBrandJson(site.getBrandPublishedJson());
-        resp.setNavPages(buildPublicNavPages(site.getId(), !allPublished.isEmpty()));
+        resp.setNavPages(buildPublicNavPages(site.getId(), totalSitePublished > 0L));
         resp.setPage(safePage);
         resp.setPageSize(safeSize);
-        resp.setTotal(filtered.size());
+        resp.setTotal(filteredTotal);
         resp.setActiveCategory(catFilter);
         resp.setActiveTag(tagFilter);
         resp.setCategories(new ArrayList<>(categoryMap.values()));
@@ -458,13 +543,34 @@ public class ProductPublishService {
     }
 
     /**
-     * 查询指定站点已发布产品摘要（供公开页面渲染服务组装首页推荐产品与导航链接）。
+     * 查询指定站点首页推荐已发布产品摘要（数据库 LIMIT 24，消除千品站点首页 400KB 响应膨胀，#76）。
      */
     public List<PublicProductListResponse.ProductItem> listPublishedProductItems(Long siteId) {
-        return queryPublishedProducts(siteId).stream()
-                .map(this::toPublicListItem)
-                .filter(item -> item != null)
+        return siteProductMapper.selectPublishedFilteredPage(siteId, "", "", "", "", 24, 0).stream()
+                .map(this::toPublicListItemFromProjection)
                 .toList();
+    }
+
+    private PublicProductListResponse.ProductItem toPublicListItemFromProjection(SiteProduct product) {
+        PublicProductListResponse.ProductItem item = new PublicProductListResponse.ProductItem();
+        item.setId(String.valueOf(product.getId()));
+        item.setSlug(product.getSlug());
+        item.setName(product.getPublishedName() == null ? "" : product.getPublishedName());
+        item.setModelNo(product.getPublishedModelNo() == null ? "" : product.getPublishedModelNo());
+        item.setCategoryName(product.getPublishedCategoryName() == null ? "" : product.getPublishedCategoryName());
+        item.setTags(readTagsJson(product.getPublishedTagsJson()));
+        item.setSummary(product.getPublishedSummary() == null ? "" : product.getPublishedSummary());
+        item.setImageCount(product.getPublishedImageCount() == null ? 0 : product.getPublishedImageCount());
+        if (product.getPublishedCoverAssetId() != null) {
+            item.setCoverImageUrl(buildPublicMediaUrl(String.valueOf(product.getPublishedCoverAssetId())));
+        }
+        item.setPublishedVersionNo(product.getPublishedVersionNo() == null ? 1 : product.getPublishedVersionNo());
+        item.setLastPublishedTime(product.getLastPublishedTime());
+        return item;
+    }
+
+    private String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     /**

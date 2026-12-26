@@ -1,8 +1,6 @@
-# 受控域名 HTTPS 部署模板（Q49、Q51、Q58）
-# 使用方式：在 deploy/.env 中设置 CADDYFILE_PATH=./Caddyfile.https，并配置
-# ADMIN_SITE_ADDRESS=admin.example.com、WORKSPACE_SITE_ADDRESS=app.example.com、
-# CJ_TEST_DOMAIN_SUFFIX=preview.example.com，同时将 *.preview.example.com 泛解析至本机。
-# Caddy 会通过 /api/public/tls/verify 校验测试子域名归属后自动签发 HTTPS 证书。
+# 受控域名 HTTPS 部署模板（Q49、Q51、Q58、Issue #73）
+# Caddy 直接托管 admin（/srv/admin）与 workspace（/srv/workspace）静态产物，
+# /api/* 优先直达 backend:8080，访客域透传 Host 至 website:3000 并通过 /api/public/tls/verify 校验 TLS。
 
 {
 	on_demand_tls {
@@ -11,20 +9,46 @@
 }
 
 {$ADMIN_SITE_ADDRESS} {
+	encode zstd gzip
 	handle /api/* {
 		reverse_proxy backend:8080
 	}
+	handle /assets/* {
+		root * /srv/admin
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
 	handle {
-		reverse_proxy admin:80
+		root * /srv/admin
+		@missingAsset path *.js *.css *.map *.png *.jpg *.jpeg *.webp *.svg *.ico *.woff *.woff2
+		handle @missingAsset {
+			file_server
+		}
+		try_files {path} /index.html
+		header Cache-Control "no-cache"
+		file_server
 	}
 }
 
 {$WORKSPACE_SITE_ADDRESS} {
+	encode zstd gzip
 	handle /api/* {
 		reverse_proxy backend:8080
 	}
+	handle /assets/* {
+		root * /srv/workspace
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
 	handle {
-		reverse_proxy workspace:80
+		root * /srv/workspace
+		@missingAsset path *.js *.css *.map *.png *.jpg *.jpeg *.webp *.svg *.ico *.woff *.woff2
+		handle @missingAsset {
+			file_server
+		}
+		try_files {path} /index.html
+		header Cache-Control "no-cache"
+		file_server
 	}
 }
 
@@ -32,6 +56,7 @@ https:// {
 	tls {
 		on_demand
 	}
+	encode zstd gzip
 	handle /api/* {
 		reverse_proxy backend:8080 {
 			header_up X-Forwarded-Host {host}

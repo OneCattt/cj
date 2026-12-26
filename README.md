@@ -4,12 +4,12 @@
 
 ## 仓库结构
 
-- `backend/`：Java 21 LTS + Spring Boot 3.5 + MyBatis-Plus + MySQL 8.4 + Redis + Flyway
-- `apps/admin/`：平台管理后台（Vite + React + TypeScript + Tailwind CSS）
-- `apps/workspace/`：客户工作台与设计器（Vite + React + TypeScript + Tailwind CSS）
+- `backend/`：Java 21 LTS + Spring Boot 3.5 + MyBatis-Plus + MySQL 8.4 + Flyway（Redis 按 [ADR-0008](docs/adr/0008-optional-redis-and-caddy-static-hosting.md) 调整为可选组件）
+- `apps/admin/`：平台管理后台（Vite + React + TypeScript + Tailwind CSS，部署时由 Caddy 统一托管静态产物）
+- `apps/workspace/`：客户工作台与设计器（Vite + React + TypeScript + Tailwind CSS，部署时由 Caddy 统一托管静态产物）
 - `apps/website/`：访客站渲染服务（Next.js + React + TypeScript）
 - `packages/shared/`：前端共享类型与请求工具（`@cj/shared`）
-- `deploy/`：Docker Compose 与 Caddy 部署配置
+- `deploy/`：Docker Compose（默认 4 常驻服务：`mysql`、`backend`、`website`、`caddy`）与 Caddy 部署配置
 
 ## 本地开发与验证
 

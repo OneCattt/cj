@@ -1,3 +1,7 @@
+# CJ CMS 1.0 本地开发/自建测试 Compose（Issue #73：精简默认 Redis 与两个 Nginx，7 -> 4 常驻服务）
+# 常驻服务：mysql、backend、website、caddy（托管 admin/workspace 静态产物 + 反向代理 + 自动 HTTPS）
+# 如需回退启用 Redis，可加 `--profile optional-redis` 启动，已有 redis_data 卷保持保留不删除。
+
 services:
   mysql:
     image: mysql:8.4
@@ -19,6 +23,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    profiles: ["optional-redis"]
     restart: unless-stopped
     command: >
       sh -c 'if [ -n "$REDIS_PASSWORD" ]; then redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"; else redis-server --appendonly yes; fi'
@@ -40,17 +45,11 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     environment:
       SERVER_PORT: 8080
       DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-cj_cms}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
       DB_USERNAME: ${MYSQL_USER:-cj_cms}
       DB_PASSWORD: ${MYSQL_PASSWORD:-cj_cms_dev_pass}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      REDIS_HEALTH_ENABLED: "true"
       CJ_BRAND_NAME: ${CJ_BRAND_NAME:-CJ CMS}
       CJ_TEST_DOMAIN_SUFFIX: ${CJ_TEST_DOMAIN_SUFFIX:-preview.cj-cms.local}
       CJ_JWT_SECRET: ${CJ_JWT_SECRET:-cj-cms-dev-jwt-secret-key-please-override-in-production-2026}
@@ -68,40 +67,27 @@ services:
       timeout: 5s
       retries: 5
 
-  admin:
-    build:
-      context: ..
-      dockerfile: apps/admin/Dockerfile
-    restart: unless-stopped
-    depends_on:
-      - backend
-
-  workspace:
-    build:
-      context: ..
-      dockerfile: apps/workspace/Dockerfile
-    restart: unless-stopped
-    depends_on:
-      - backend
-
   website:
     build:
       context: ..
       dockerfile: apps/website/Dockerfile
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     environment:
       BACKEND_INTERNAL_URL: http://backend:8080
 
   caddy:
-    image: caddy:2-alpine
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.caddy
     restart: unless-stopped
     depends_on:
-      - backend
-      - admin
-      - workspace
-      - website
+      backend:
+        condition: service_healthy
+      website:
+        condition: service_started
     environment:
       ADMIN_SITE_ADDRESS: ${ADMIN_SITE_ADDRESS:-:8081}
       WORKSPACE_SITE_ADDRESS: ${WORKSPACE_SITE_ADDRESS:-:8082}

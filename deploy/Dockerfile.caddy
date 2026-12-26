@@ -1,0 +1,17 @@
+# 统一构建管理端（admin）与工作台（workspace）静态产物，交由单个 Caddy 容器托管（Issue #73：7 -> 4 常驻服务）
+FROM node:22-alpine AS builder
+WORKDIR /repo
+RUN corepack enable && corepack prepare pnpm@10.32.1 --activate
+COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
+COPY packages/shared/package.json packages/shared/package.json
+COPY apps/admin/package.json apps/admin/package.json
+COPY apps/workspace/package.json apps/workspace/package.json
+RUN pnpm install --frozen-lockfile --filter @cj/admin... --filter @cj/workspace...
+COPY packages/shared packages/shared
+COPY apps/admin apps/admin
+COPY apps/workspace apps/workspace
+RUN pnpm --filter @cj/shared build && pnpm --filter @cj/admin build && pnpm --filter @cj/workspace build
+
+FROM caddy:2-alpine
+COPY --from=builder /repo/apps/admin/dist /srv/admin
+COPY --from=builder /repo/apps/workspace/dist /srv/workspace

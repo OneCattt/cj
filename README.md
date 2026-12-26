@@ -30,8 +30,13 @@ pnpm build:all
 ### Docker Compose 启动
 
 ```bash
+# 本地开发构建启动
 cp deploy/.env.example deploy/.env
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+
+# 目标服务器（2 vCPU / 8 GB）拉取预构建镜像启动（严禁在目标机编译，见 Issue #74）
+IMAGE_TAG=sha-<commit> docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env pull
+IMAGE_TAG=sha-<commit> docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d
 ```
 
 默认本地端口（可在 `deploy/.env` 中切换为 `CADDYFILE_PATH=./Caddyfile.https` 并配置受控域名与 `*.preview.<domain>` 泛解析，由 Caddy 结合 `/api/public/tls/verify` 自动按需签发子域名 HTTPS 证书）：

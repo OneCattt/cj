@@ -1,0 +1,112 @@
+# Issue #74：目标服务器（2 vCPU / 8 GB）拉取预构建镜像部署文件（严禁在目标机执行 Maven/pnpm 编译）
+# 使用方式：
+#   IMAGE_REGISTRY=ghcr.io/<owner> IMAGE_TAG=sha-<commit> \
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env pull
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d
+# 回退方式：将 IMAGE_TAG 改回上一已验证提交（或镜像 @sha256 digest）后再次 up -d，不清理数据卷。
+#
+# 容器内存预算总计 4.75 GB / 8 GB（保留 >3.2 GB 给 Linux Page Cache、备份快照与突发缓冲）：
+#   mysql:   2048 MB (0.80 vCPU)  | innodb_buffer_pool_size=1G, max_connections=50
+#   backend: 1792 MB (0.70 vCPU)  | -Xms512m -Xmx1152m -XX:MaxMetaspaceSize=256m, Hikari max=10
+#   website:  768 MB (0.35 vCPU)  | NODE_OPTIONS=--max-old-space-size=512
+#   caddy:    256 MB (0.15 vCPU)  | 托管 admin/workspace 静态产物 + 反代 + 自动 HTTPS
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    mem_limit: 2048m
+    cpus: 0.80
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD required}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-cj_cms}
+      MYSQL_USER: ${MYSQL_USER:-cj_cms}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD required}
+      TZ: UTC
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/my.cnf:/etc/mysql/conf.d/cj-2c8g.cnf:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ${IMAGE_REGISTRY:-ghcr.io/onecattt}/cj-backend:${IMAGE_TAG:?IMAGE_TAG required}
+    restart: unless-stopped
+    mem_limit: 1792m
+    cpus: 0.70
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms512m -Xmx1152m -XX:MaxMetaspaceSize=256m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError}
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-cj_cms}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USERNAME: ${MYSQL_USER:-cj_cms}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-2}
+      DB_POOL_CONN_TIMEOUT_MS: ${DB_POOL_CONN_TIMEOUT_MS:-10000}
+      CJ_BRAND_NAME: ${CJ_BRAND_NAME:-CJ CMS}
+      CJ_TEST_DOMAIN_SUFFIX: ${CJ_TEST_DOMAIN_SUFFIX:?CJ_TEST_DOMAIN_SUFFIX required}
+      CJ_JWT_SECRET: ${CJ_JWT_SECRET:?CJ_JWT_SECRET required}
+      CJ_JWT_EXPIRATION_SECONDS: ${CJ_JWT_EXPIRATION_SECONDS:-604800}
+      CJ_CORS_ALLOWED_ORIGINS: ${CJ_CORS_ALLOWED_ORIGINS:?CJ_CORS_ALLOWED_ORIGINS required}
+      CJ_BOOTSTRAP_ADMIN_USERNAME: ${CJ_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      CJ_BOOTSTRAP_ADMIN_PASSWORD: ${CJ_BOOTSTRAP_ADMIN_PASSWORD:?CJ_BOOTSTRAP_ADMIN_PASSWORD required}
+      CJ_BOOTSTRAP_ADMIN_DISPLAY_NAME: ${CJ_BOOTSTRAP_ADMIN_DISPLAY_NAME:-平台管理员}
+      CJ_STORAGE_LOCAL_DIR: /app/media
+      CJ_REVALIDATE_SECRET: ${CJ_REVALIDATE_SECRET:-}
+      CJ_WEBSITE_INTERNAL_URL: http://website:3000
+    volumes:
+      - media_data:/app/media
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  website:
+    image: ${IMAGE_REGISTRY:-ghcr.io/onecattt}/cj-website:${IMAGE_TAG:?IMAGE_TAG required}
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 0.35
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: ${WEBSITE_NODE_OPTIONS:---max-old-space-size=512}
+      BACKEND_INTERNAL_URL: http://backend:8080
+      CJ_REVALIDATE_SECRET: ${CJ_REVALIDATE_SECRET:-}
+
+  caddy:
+    image: ${IMAGE_REGISTRY:-ghcr.io/onecattt}/cj-caddy:${IMAGE_TAG:?IMAGE_TAG required}
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.15
+    depends_on:
+      backend:
+        condition: service_healthy
+      website:
+        condition: service_started
+    environment:
+      ADMIN_SITE_ADDRESS: ${ADMIN_SITE_ADDRESS:?ADMIN_SITE_ADDRESS required}
+      WORKSPACE_SITE_ADDRESS: ${WORKSPACE_SITE_ADDRESS:?WORKSPACE_SITE_ADDRESS required}
+      WEBSITE_SITE_ADDRESS: ${WEBSITE_SITE_ADDRESS:-:8083}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ${CADDYFILE_PATH:-./Caddyfile.https}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  mysql_data:
+  redis_data:
+  media_data:
+  caddy_data:
+  caddy_config:

@@ -7,9 +7,21 @@
 | 项目 | 记录值 |
 | --- | --- |
 | Git Commit | `<git rev-parse --short HEAD>` |
-| 后端产物 | `backend/target/cj-cms-backend-0.1.0-SNAPSHOT.jar`（Flyway 迁移至 `V16`） |
-| 前端产物 | `apps/admin/dist`、`apps/workspace/dist`、`apps/website/.next` |
-| 反向代理与 TLS | `deploy/Caddyfile`（On-Demand TLS `ask` -> `/api/public/tls/verify`） |
+| 预构建镜像清单（#74） | 由 `.github/workflows/build-images.yml` 构建并产出 `image-manifest.json`（含 `backend`/`website`/`caddy` 的 `linux/amd64` 架构与 `@sha256` digest）；目标机使用 `deploy/docker-compose.prod.yml` 拉取启动，**不在目标机运行 Maven / pnpm 编译** |
+| 数据库迁移版本 | Flyway 增量迁移（`V1–V19`，向后兼容） |
+| 2 vCPU / 8 GB 容器资源预算（试验起点） | `mysql`: 2048m / 0.80c (`innodb_buffer_pool_size=1G`, `max_connections=50`)；`backend`: 1792m / 0.70c (`-Xmx1152m`, Hikari=10)；`website`: 768m / 0.35c (`--max-old-space-size=512`)；`caddy`: 256m / 0.15c；合计上限 4.75 GB，预留 >3.2 GB 给 OS 缓存与快照 |
+| 反向代理与 TLS | `deploy/Caddyfile.https`（On-Demand TLS `ask` -> `/api/public/tls/verify`，统一托管 `admin`/`workspace` 静态产物） |
+
+### 目标机安装、升级与启动失败回退（保留全部数据卷）
+
+```bash
+# 首次安装或升级至指定预构建标签（严禁 --build）
+IMAGE_TAG=sha-<new_commit> docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env pull
+IMAGE_TAG=sha-<new_commit> docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d
+
+# 启动失败立即回退至上一已验证标签或 digest（绝不加 -v，保留 mysql_data / media_data / caddy_data）
+IMAGE_TAG=sha-<prev_commit> docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d
+```
 
 ## 2. 数据库与媒体目录备份（发布前必做）
 

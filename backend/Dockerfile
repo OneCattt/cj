@@ -9,5 +9,6 @@ FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 RUN apk add --no-cache wget
 COPY --from=builder /build/target/*.jar app.jar
+ENV JAVA_TOOL_OPTIONS="-Xms256m -Xmx1152m -XX:MaxMetaspaceSize=256m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError"
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

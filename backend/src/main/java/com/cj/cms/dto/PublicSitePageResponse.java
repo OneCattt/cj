@@ -71,6 +71,36 @@ public class PublicSitePageResponse {
     /** 当前页面是否单页隐藏公共页脚（Issue #31） */
     private boolean sharedFooterHidden;
 
+    /** 当前站点已启用的语言列表（Issue #60） */
+    private List<SiteLanguageConfigResponse.LanguageItem> enabledLanguages;
+
+    /** 访客请求的语言编码（Issue #60） */
+    private String requestedLanguage;
+
+    /** 实际返回内容所使用的语言编码（缺译时回退站点默认语言，Issue #60） */
+    private String resolvedLanguage;
+
+    /** 本次是否触发缺译回退默认语言（Issue #60） */
+    private boolean languageFallbackUsed;
+
+    /** 若当前访问的是非主域且开启了跳转主域，此处返回目标主域名，供网关/前端 301 跳转（Issue #63） */
+    private String primaryRedirectHost;
+
+    /** 页面规范链接 Canonical URL（Issue #64） */
+    private String canonicalUrl;
+
+    /** 页面 SEO 标题（Issue #64） */
+    private String seoTitle;
+
+    /** 页面 SEO 描述（Issue #64） */
+    private String seoDescription;
+
+    /** 站点社交入口链接 JSON（Issue #64） */
+    private String socialLinksJson;
+
+    /** 站点启用的 Google Tag ID（未启用或未配置时为空，绝不串站，Issue #65） */
+    private String googleTagId;
+
     public String getSiteId() {
         return siteId;
     }
@@ -237,6 +267,86 @@ public class PublicSitePageResponse {
 
     public void setSharedFooterHidden(boolean sharedFooterHidden) {
         this.sharedFooterHidden = sharedFooterHidden;
+    }
+
+    public List<SiteLanguageConfigResponse.LanguageItem> getEnabledLanguages() {
+        return enabledLanguages;
+    }
+
+    public void setEnabledLanguages(List<SiteLanguageConfigResponse.LanguageItem> enabledLanguages) {
+        this.enabledLanguages = enabledLanguages;
+    }
+
+    public String getRequestedLanguage() {
+        return requestedLanguage;
+    }
+
+    public void setRequestedLanguage(String requestedLanguage) {
+        this.requestedLanguage = requestedLanguage;
+    }
+
+    public String getResolvedLanguage() {
+        return resolvedLanguage;
+    }
+
+    public void setResolvedLanguage(String resolvedLanguage) {
+        this.resolvedLanguage = resolvedLanguage;
+    }
+
+    public boolean isLanguageFallbackUsed() {
+        return languageFallbackUsed;
+    }
+
+    public void setLanguageFallbackUsed(boolean languageFallbackUsed) {
+        this.languageFallbackUsed = languageFallbackUsed;
+    }
+
+    public String getPrimaryRedirectHost() {
+        return primaryRedirectHost;
+    }
+
+    public void setPrimaryRedirectHost(String primaryRedirectHost) {
+        this.primaryRedirectHost = primaryRedirectHost;
+    }
+
+    public String getCanonicalUrl() {
+        return canonicalUrl;
+    }
+
+    public void setCanonicalUrl(String canonicalUrl) {
+        this.canonicalUrl = canonicalUrl;
+    }
+
+    public String getSeoTitle() {
+        return seoTitle;
+    }
+
+    public void setSeoTitle(String seoTitle) {
+        this.seoTitle = seoTitle;
+    }
+
+    public String getSeoDescription() {
+        return seoDescription;
+    }
+
+    public void setSeoDescription(String seoDescription) {
+        this.seoDescription = seoDescription;
+    }
+
+    public String getSocialLinksJson() {
+        return socialLinksJson;
+    }
+
+    public void setSocialLinksJson(String socialLinksJson) {
+        this.socialLinksJson = socialLinksJson;
+    }
+
+    public String getGoogleTagId() {
+        return googleTagId;
+    }
+
+    public void setGoogleTagId(String googleTagId) {
+        this.googleTagId = googleTagId;
     }
 
     /**

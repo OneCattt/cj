@@ -1,9 +1,11 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
+  AdjustWorkspaceCreditsRequest,
   ApiError,
   apiRequest,
   AuditLogPageResponse,
   CreateEnterpriseRequest,
+  CreditLedgerPageItem,
   EnterpriseOnboardingResponse,
   formatBytes,
   formatUtcTime,
@@ -15,6 +17,7 @@ import {
   UpdateAccountStatusRequest,
   UpdateWorkspaceQuotasRequest,
 } from '@cj/shared';
+import { PlatformAiChannelsPanel } from './components/PlatformAiChannelsPanel';
 import { PlatformBrandPanel } from './components/PlatformBrandPanel';
 import { PlatformSitesPanel } from './components/PlatformSitesPanel';
 import { PlatformTemplatesPanel } from './components/PlatformTemplatesPanel';
@@ -98,8 +101,8 @@ export default function App() {
     return raw ? (JSON.parse(raw) as StoredAdmin) : null;
   });
 
-  // 顶部主导航：enterprises | sites | templates | brand | audit | impersonation
-  const [activeTab, setActiveTab] = useState<'enterprises' | 'sites' | 'templates' | 'brand' | 'audit' | 'impersonation'>('enterprises');
+  // 顶部主导航：enterprises | sites | templates | aiChannels | brand | audit | impersonation
+  const [activeTab, setActiveTab] = useState<'enterprises' | 'sites' | 'templates' | 'aiChannels' | 'brand' | 'audit' | 'impersonation'>('enterprises');
   const [platformBrand, setPlatformBrand] = useState<PlatformBrandResponse>({
     platformName: 'CJ CMS',
     logoUrl: '',
@@ -136,6 +139,13 @@ export default function App() {
   const [quotaMaxSites, setQuotaMaxSites] = useState('1');
   const [quotaReason, setQuotaReason] = useState('');
   const [quotaSaving, setQuotaSaving] = useState(false);
+
+  // AI 积分充值/调整面板状态（#51）
+  const [creditTarget, setCreditTarget] = useState<EnterpriseOnboardingResponse | null>(null);
+  const [creditType, setCreditType] = useState<'ADMIN_RECHARGE' | 'ADMIN_ADJUST'>('ADMIN_RECHARGE');
+  const [creditDelta, setCreditDelta] = useState('500');
+  const [creditRemark, setCreditRemark] = useState('');
+  const [creditSaving, setCreditSaving] = useState(false);
 
   // 账号启停加载态
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
@@ -406,6 +416,43 @@ export default function App() {
     }
   }
 
+  async function handleAdjustCredits(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !creditTarget) return;
+    setCreditSaving(true);
+    setActionFeedback(null);
+    try {
+      const payload: AdjustWorkspaceCreditsRequest = {
+        changeType: creditType,
+        deltaCredits: Number(creditDelta),
+        requestKey: `credit_${creditTarget.workspaceId}_${Date.now()}`,
+        remark: creditRemark.trim() || (creditType === 'ADMIN_RECHARGE' ? '平台后台积分充值' : '平台后台积分调整'),
+      };
+      const res = await apiRequest<CreditLedgerPageItem>(
+        `/api/platform/workspaces/${creditTarget.workspaceId}/credits`,
+        { method: 'POST', token, body: payload }
+      );
+      setCreditTarget(null);
+      setCreditRemark('');
+      await loadEnterprises(token);
+      setActionFeedback({
+        type: 'success',
+        text: `已更新「${creditTarget.enterpriseName}」积分：${res.data.balanceBefore} → ${res.data.balanceAfter}`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleLogout();
+        return;
+      }
+      setActionFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : '积分调整失败',
+      });
+    } finally {
+      setCreditSaving(false);
+    }
+  }
+
   async function handleStartImpersonation(e: FormEvent) {
     e.preventDefault();
     if (!token || !impersonateTarget) return;
@@ -562,6 +609,7 @@ export default function App() {
               ['enterprises', `外贸企业与开户（${enterprises.length}）`],
               ['sites', '全平台站点'],
               ['templates', '建站模板'],
+              ['aiChannels', 'AI 模型与成本'],
               ['brand', '平台品牌设置'],
               ['audit', '操作审计日志'],
               ['impersonation', '代运营记录'],
@@ -754,6 +802,68 @@ export default function App() {
               </form>
             )}
 
+            {/* AI 积分充值/调整面板（#51） */}
+            {creditTarget && (
+              <form
+                onSubmit={handleAdjustCredits}
+                className="rounded-xl bg-indigo-50/60 border border-indigo-200 p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-semibold text-indigo-950">
+                    AI 积分充值/调整：{creditTarget.enterpriseName}（当前可用 {creditTarget.aiCreditBalance} 分）
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCreditTarget(null)}
+                    className="text-xs text-indigo-700 cursor-pointer"
+                  >
+                    取消
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end text-xs">
+                  <label className="space-y-1">
+                    <span className="text-slate-700">变动类型</span>
+                    <select
+                      value={creditType}
+                      onChange={(e) => setCreditType(e.target.value as 'ADMIN_RECHARGE' | 'ADMIN_ADJUST')}
+                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-2"
+                    >
+                      <option value="ADMIN_RECHARGE">平台充值（加分）</option>
+                      <option value="ADMIN_ADJUST">手工调整（可正可负）</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-700">变动积分数</span>
+                    <input
+                      type="number"
+                      required
+                      value={creditDelta}
+                      onChange={(e) => setCreditDelta(e.target.value)}
+                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-2"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-slate-700">备注 *</span>
+                    <input
+                      type="text"
+                      required
+                      value={creditRemark}
+                      onChange={(e) => setCreditRemark(e.target.value)}
+                      placeholder="例如：套餐续费充值 500 积分"
+                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-2"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={creditSaving}
+                    className="rounded bg-indigo-600 px-4 py-2 text-white font-medium hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {creditSaving ? '提交中...' : '确认入账'}
+                  </button>
+                </div>
+              </form>
+            )}
+
             {/* 代运营登记面板 */}
             {impersonateTarget && (
               <form
@@ -876,10 +986,25 @@ export default function App() {
                                   setQuotaMaxSites(String(item.maxSites));
                                   setQuotaReason('');
                                   setImpersonateTarget(null);
+                                  setCreditTarget(null);
                                 }}
                                 className="rounded border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100 cursor-pointer"
                               >
                                 调额
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCreditTarget(item);
+                                  setCreditType('ADMIN_RECHARGE');
+                                  setCreditDelta('500');
+                                  setCreditRemark('');
+                                  setQuotaTarget(null);
+                                  setImpersonateTarget(null);
+                                }}
+                                className="rounded border border-indigo-300 px-2.5 py-1 text-xs text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+                              >
+                                积分
                               </button>
                               <button
                                 type="button"
@@ -929,6 +1054,10 @@ export default function App() {
 
         {activeTab === 'templates' && (
           <PlatformTemplatesPanel token={token} onAuthExpired={handleLogout} />
+        )}
+
+        {activeTab === 'aiChannels' && (
+          <PlatformAiChannelsPanel token={token} onAuthExpired={handleLogout} />
         )}
 
         {activeTab === 'brand' && (

@@ -9,9 +9,11 @@ import com.cj.cms.dto.WorkspaceInquiryItemResponse;
 import com.cj.cms.dto.WorkspaceInquiryPageResponse;
 import com.cj.cms.entity.Site;
 import com.cj.cms.entity.SiteContactForm;
+import com.cj.cms.entity.SiteCustomDomain;
 import com.cj.cms.entity.SiteInquiry;
 import com.cj.cms.entity.SiteProduct;
 import com.cj.cms.mapper.SiteContactFormMapper;
+import com.cj.cms.mapper.SiteCustomDomainMapper;
 import com.cj.cms.mapper.SiteInquiryMapper;
 import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.SiteProductMapper;
@@ -51,6 +53,7 @@ public class SiteInquiryService {
     private static final String DEFAULT_PRODUCT_FORM_NAME = "产品询盘表单";
 
     private final SiteMapper siteMapper;
+    private final SiteCustomDomainMapper siteCustomDomainMapper;
     private final SiteProductMapper siteProductMapper;
     private final SiteInquiryMapper siteInquiryMapper;
     private final SiteContactFormMapper siteContactFormMapper;
@@ -62,6 +65,7 @@ public class SiteInquiryService {
 
     public SiteInquiryService(
             SiteMapper siteMapper,
+            SiteCustomDomainMapper siteCustomDomainMapper,
             SiteProductMapper siteProductMapper,
             SiteInquiryMapper siteInquiryMapper,
             SiteContactFormMapper siteContactFormMapper,
@@ -72,6 +76,7 @@ public class SiteInquiryService {
             ObjectMapper objectMapper
     ) {
         this.siteMapper = siteMapper;
+        this.siteCustomDomainMapper = siteCustomDomainMapper;
         this.siteProductMapper = siteProductMapper;
         this.siteInquiryMapper = siteInquiryMapper;
         this.siteContactFormMapper = siteContactFormMapper;
@@ -99,11 +104,24 @@ public class SiteInquiryService {
         }
         String submissionKey = request.getSubmissionKey().trim();
 
-        Site site = siteMapper.selectOne(
+        Site resolvedSite = siteMapper.selectOne(
                 new LambdaQueryWrapper<Site>()
                         .eq(Site::getTestDomain, host)
                         .last("LIMIT 1")
         );
+        if (resolvedSite == null) {
+            SiteCustomDomain custom = siteCustomDomainMapper.selectOne(
+                    new LambdaQueryWrapper<SiteCustomDomain>()
+                            .eq(SiteCustomDomain::getDomainName, host)
+                            .eq(SiteCustomDomain::getOwnershipVerified, 1)
+                            .eq(SiteCustomDomain::getDnsStatus, "VERIFIED")
+                            .last("LIMIT 1")
+            );
+            if (custom != null) {
+                resolvedSite = siteMapper.selectById(custom.getSiteId());
+            }
+        }
+        final Site site = resolvedSite;
         if (site == null || !site.isPubliclyAvailableAt(LocalDateTime.now(ZoneOffset.UTC))) {
             throw BusinessException.notFound("站点不存在或已暂停服务");
         }

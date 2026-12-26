@@ -51,6 +51,21 @@ public class Site {
     /** 站点品牌与联系方式已发布快照 JSON，可为空 */
     private String brandPublishedJson;
 
+    /** 站点 SEO 标题后缀（Issue #64） */
+    private String seoTitleSuffix;
+
+    /** 站点默认 SEO 描述（Issue #64） */
+    private String seoDefaultDescription;
+
+    /** 社交入口链接 JSON（WhatsApp、LinkedIn 等，Issue #64） */
+    private String socialLinksJson;
+
+    /** 按站点配置的 Google Tag ID（Issue #65） */
+    private String googleTagId;
+
+    /** 是否启用 Google Tag：0 停用，1 启用（Issue #65） */
+    private Integer googleTagEnabled;
+
     /** 站点服务状态派生值：ACTIVE、MANUAL_SUSPENDED、EXPIRED_SUSPENDED、RECYCLED */
     private String serviceStatus;
 
@@ -186,6 +201,17 @@ public class Site {
     public void setBrandPublishedJson(String brandPublishedJson) {
         this.brandPublishedJson = brandPublishedJson;
     }
+
+    public String getSeoTitleSuffix() { return seoTitleSuffix; }
+    public void setSeoTitleSuffix(String seoTitleSuffix) { this.seoTitleSuffix = seoTitleSuffix; }
+    public String getSeoDefaultDescription() { return seoDefaultDescription; }
+    public void setSeoDefaultDescription(String seoDefaultDescription) { this.seoDefaultDescription = seoDefaultDescription; }
+    public String getSocialLinksJson() { return socialLinksJson; }
+    public void setSocialLinksJson(String socialLinksJson) { this.socialLinksJson = socialLinksJson; }
+    public String getGoogleTagId() { return googleTagId; }
+    public void setGoogleTagId(String googleTagId) { this.googleTagId = googleTagId; }
+    public Integer getGoogleTagEnabled() { return googleTagEnabled; }
+    public void setGoogleTagEnabled(Integer googleTagEnabled) { this.googleTagEnabled = googleTagEnabled; }
 
     public String getServiceStatus() {
         return serviceStatus;

@@ -424,6 +424,16 @@ export interface PublicSitePageResponse {
   sharedHeaderHidden?: boolean;
   sharedFooterJson?: string | null;
   sharedFooterHidden?: boolean;
+  enabledLanguages?: SiteLanguageItem[];
+  requestedLanguage?: string;
+  resolvedLanguage?: string;
+  languageFallbackUsed?: boolean;
+  primaryRedirectHost?: string | null;
+  canonicalUrl?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  socialLinksJson?: string | null;
+  googleTagId?: string | null;
 }
 
 export interface PublishProductResponse {
@@ -1465,3 +1475,204 @@ export function buildSitePublicUrl(testDomain: string, path = '/', protocol: 'ht
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   return `${protocol}://${testDomain}${normalizedPath === '/' ? '' : normalizedPath}`;
 }
+
+// ============================================================
+// Issues #51–#59: AI 共享积分、模型渠道、AI 编排与五步建站
+// ============================================================
+
+export interface AdjustWorkspaceCreditsRequest {
+  changeType: 'ADMIN_RECHARGE' | 'ADMIN_ADJUST';
+  deltaCredits: number;
+  requestKey: string;
+  remark: string;
+}
+
+export interface CreditLedgerPageItem {
+  id: string;
+  changeType: string;
+  deltaCredits: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  idempotencyKey: string;
+  operatorType: string;
+  operatorId: string;
+  siteId: string | null;
+  taskId: string | null;
+  remark: string;
+  newlyCreated: boolean;
+  createTime: string;
+}
+
+export interface CreditLedgerPageResponse {
+  workspaceId: string;
+  aiCreditBalance: number;
+  aiCreditReserved: number;
+  page: number;
+  pageSize: number;
+  total: number;
+  items: CreditLedgerPageItem[];
+}
+
+export interface AiModelChannelResponse {
+  id: string;
+  sceneCode: string;
+  name: string;
+  provider: string;
+  modelName: string;
+  endpointUrl: string;
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  timeoutSeconds: number;
+  costPerCallUsd: number;
+  creditsPerCall: number;
+  enabled: boolean;
+  updateTime: string;
+}
+
+export interface SaveAiModelChannelRequest {
+  name: string;
+  provider: string;
+  modelName: string;
+  endpointUrl?: string;
+  apiKeySecret?: string;
+  timeoutSeconds: number;
+  costPerCallUsd: number;
+  creditsPerCall: number;
+  enabled: boolean;
+}
+
+export interface AiModelCallLogItem {
+  id: string;
+  traceId: string;
+  taskId: string | null;
+  channelId: string | null;
+  sceneCode: string;
+  workspaceId: string | null;
+  siteId: string | null;
+  provider: string;
+  modelName: string;
+  requestSummary: string;
+  responseSummary: string;
+  status: 'SUCCESS' | 'FAILED' | 'TIMEOUT';
+  durationMs: number;
+  actualCostUsd: number;
+  chargedCredits: number;
+  errorType: string;
+  errorMessage: string;
+  createTime: string;
+}
+
+export interface AiModelCallLogResponse {
+  items: AiModelCallLogItem[];
+  totalCalls: number;
+  failedCalls: number;
+  totalActualCostUsd: number;
+  totalChargedCredits: number;
+}
+
+export interface AiTaskResponse {
+  id: string;
+  workspaceId: string;
+  siteId: string | null;
+  pageId: string | null;
+  blockId: string | null;
+  baseDraftVersion: number | null;
+  taskType: 'BLOCK_EDIT' | 'PAGE_OPTIMIZE' | 'SITE_VISUAL' | 'HOME_GENERATE' | 'SITE_GENERATE' | 'IMAGE_GEN';
+  requestKey: string;
+  status: 'RUNNING' | 'WAITING_REVIEW' | 'APPLIED' | 'DISCARDED' | 'FAILED' | 'TIMED_OUT' | 'SKIPPED';
+  reservedCredits: number;
+  settledCredits: number;
+  releasedCredits: number;
+  promptText: string;
+  proposalJson: string | null;
+  errorMessage: string;
+  newlyCreated: boolean;
+  workspaceCreditBalance: number;
+  workspaceCreditReserved: number;
+  timeoutAt: string | null;
+  completedAt: string | null;
+  createTime: string;
+  updateTime: string;
+}
+
+export interface StockAssetItem {
+  id: string;
+  title: string;
+  category: string;
+  sourceTag: 'LICENSED_STOCK';
+  licenseNote: string;
+  previewUrl: string;
+}
+
+export interface AiMediaCatalogResponse {
+  priorityOrder: string[];
+  customerMediaCount: number;
+  stockAssets: StockAssetItem[];
+  creditsPerImage: number;
+  aiUsageNotice: string;
+}
+
+// ============================================================
+// Issues #60–#62: 站点多语言切换、发布增量翻译与人工校订重试
+// ============================================================
+
+export interface SiteLanguageItem {
+  langCode: string;
+  langName: string;
+  default?: boolean;
+  isDefault?: boolean;
+}
+
+export interface SiteLanguageConfigResponse {
+  siteId: string;
+  defaultLanguage: string;
+  maxLanguagesPerSite: number;
+  enabledLanguages: SiteLanguageItem[];
+  supportedCatalog: SiteLanguageItem[];
+}
+
+export interface PageTranslationItem {
+  id: string;
+  langCode: string;
+  sourceVersionNo: number;
+  pendingSourceVersionNo: number | null;
+  translatedTitle: string;
+  translatedBlocksJson: string | null;
+  status: string;
+  manuallyEdited: boolean;
+  needsManualReview: boolean;
+  lastErrorMessage: string;
+  updateTime: string;
+}
+
+export interface PageTranslationTaskItem {
+  id: string;
+  sourceVersionNo: number;
+  requestKey: string;
+  taskMode: string;
+  status: string;
+  wordCount: number;
+  targetLangCount: number;
+  succeededLanguages: string[];
+  failedLanguages: string[];
+  reservedCredits: number;
+  settledCredits: number;
+  releasedCredits: number;
+  errorMessage: string;
+  newlyCreated: boolean;
+  sourcePublished: boolean;
+  createTime: string;
+}
+
+export interface PageTranslationOverviewResponse {
+  pageId: string;
+  publishedVersionNo: number;
+  estimatedWordCount: number;
+  creditsPerLanguage: number;
+  totalEstimatedCredits: number;
+  availableCredits: number;
+  targetLanguages: string[];
+  translations: PageTranslationItem[];
+  recentTasks: PageTranslationTaskItem[];
+}
+

@@ -13,8 +13,11 @@ import com.cj.cms.dto.SubmitInquiryRequest;
 import com.cj.cms.dto.SubmitInquiryResponse;
 import com.cj.cms.service.BrandSettingsService;
 import com.cj.cms.service.ProductPublishService;
+import com.cj.cms.service.SiteAnalyticsService;
+import com.cj.cms.service.SiteDomainSeoGtmService;
 import com.cj.cms.service.SiteFormService;
 import com.cj.cms.service.SiteInquiryService;
+import com.cj.cms.service.SiteMultilingualService;
 import com.cj.cms.service.SitePagePublishService;
 import com.cj.cms.service.SiteThemeAndRedirectService;
 import com.cj.cms.service.WorkspaceArticleService;
@@ -48,6 +51,9 @@ public class PublicSiteController {
     private final SiteFormService siteFormService;
     private final WorkspaceArticleService workspaceArticleService;
     private final SiteThemeAndRedirectService themeAndRedirectService;
+    private final SiteMultilingualService siteMultilingualService;
+    private final SiteDomainSeoGtmService siteDomainSeoGtmService;
+    private final SiteAnalyticsService siteAnalyticsService;
 
     public PublicSiteController(
             SitePagePublishService sitePagePublishService,
@@ -56,7 +62,10 @@ public class PublicSiteController {
             BrandSettingsService brandSettingsService,
             SiteFormService siteFormService,
             WorkspaceArticleService workspaceArticleService,
-            SiteThemeAndRedirectService themeAndRedirectService
+            SiteThemeAndRedirectService themeAndRedirectService,
+            SiteMultilingualService siteMultilingualService,
+            SiteDomainSeoGtmService siteDomainSeoGtmService,
+            SiteAnalyticsService siteAnalyticsService
     ) {
         this.sitePagePublishService = sitePagePublishService;
         this.productPublishService = productPublishService;
@@ -65,6 +74,9 @@ public class PublicSiteController {
         this.siteFormService = siteFormService;
         this.workspaceArticleService = workspaceArticleService;
         this.themeAndRedirectService = themeAndRedirectService;
+        this.siteMultilingualService = siteMultilingualService;
+        this.siteDomainSeoGtmService = siteDomainSeoGtmService;
+        this.siteAnalyticsService = siteAnalyticsService;
     }
 
     /**
@@ -116,13 +128,15 @@ public class PublicSiteController {
     public ResponseEntity<ApiResponse<PublicSitePageResponse>> resolvePage(
             @RequestParam(name = "host", required = false) String host,
             @RequestParam(name = "path", required = false, defaultValue = "/") String path,
+            @RequestParam(name = "lang", required = false) String lang,
             HttpServletRequest request
     ) {
         String effectiveHost = resolveEffectiveHost(host, request);
         PublicSitePageResponse page = sitePagePublishService.resolvePublicPage(effectiveHost, path);
+        siteMultilingualService.applyPublicLanguageOverlay(page, lang);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                .header(HttpHeaders.VARY, "Host, X-Forwarded-Host, Accept-Language")
                 .body(ApiResponse.ok(page));
     }
 
@@ -261,6 +275,66 @@ public class PublicSiteController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(ApiResponse.ok("Inquiry submitted", result));
+    }
+
+    /**
+     * #64：按访问域名输出站点公开 sitemap.xml（仅收录已发布页面/产品/文章，草稿不被收录）。
+     */
+    @GetMapping(value = "/seo/sitemap.xml", produces = MediaType.APPLICATION_XML_VALUE)
+    public ResponseEntity<String> getPublicSitemap(
+            @RequestParam(name = "host", required = false) String host,
+            HttpServletRequest request
+    ) {
+        String effectiveHost = resolveEffectiveHost(host, request);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                .contentType(MediaType.APPLICATION_XML)
+                .body(siteDomainSeoGtmService.buildPublicSitemapXml(effectiveHost));
+    }
+
+    /**
+     * #64：按访问域名输出站点 robots.txt。
+     */
+    @GetMapping(value = "/seo/robots.txt", produces = MediaType.TEXT_PLAIN_VALUE)
+    public ResponseEntity<String> getPublicRobots(
+            @RequestParam(name = "host", required = false) String host,
+            HttpServletRequest request
+    ) {
+        String effectiveHost = resolveEffectiveHost(host, request);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.VARY, "Host, X-Forwarded-Host")
+                .contentType(MediaType.TEXT_PLAIN)
+                .body(siteDomainSeoGtmService.buildPublicRobotsTxt(effectiveHost));
+    }
+
+    /**
+     * #66：公开站点访客访问采集接口（区分 AI 引荐与爬虫，站内跳转不丢来源）。
+     */
+    @PostMapping("/analytics/visit")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> recordVisit(
+            @RequestParam(name = "host", required = false) String host,
+            @RequestBody java.util.Map<String, Object> body,
+            HttpServletRequest request
+    ) {
+        String effectiveHost = resolveEffectiveHost(host, request);
+        String path = body.get("path") == null ? "/" : String.valueOf(body.get("path"));
+        String visitorId = body.get("visitorId") == null ? null : String.valueOf(body.get("visitorId"));
+        String sessionId = body.get("sessionId") == null ? null : String.valueOf(body.get("sessionId"));
+        String region = body.get("countryRegion") == null ? null : String.valueOf(body.get("countryRegion"));
+        String device = body.get("deviceType") == null ? null : String.valueOf(body.get("deviceType"));
+        String referrer = body.get("referrerUrl") == null ? request.getHeader(HttpHeaders.REFERER) : String.valueOf(body.get("referrerUrl"));
+        String ua = body.get("userAgent") == null ? request.getHeader(HttpHeaders.USER_AGENT) : String.valueOf(body.get("userAgent"));
+        java.time.LocalDateTime occurredAt = null;
+        if (body.get("occurredAtUtc") != null && !String.valueOf(body.get("occurredAtUtc")).isBlank()) {
+            occurredAt = java.time.Instant.parse(String.valueOf(body.get("occurredAtUtc"))).atOffset(java.time.ZoneOffset.UTC).toLocalDateTime();
+        }
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.ok(siteAnalyticsService.recordPublicVisit(
+                        effectiveHost, path, visitorId, sessionId, region, device, referrer, ua, occurredAt
+                )));
     }
 
     /**

@@ -21,12 +21,18 @@ import { InquiryInboxPanel } from './components/InquiryInboxPanel';
 import { MediaLibraryPanel } from './components/MediaLibraryPanel';
 import { NotificationCenterPanel } from './components/NotificationCenterPanel';
 import { PageDraftPanel } from './components/PageDraftPanel';
+import { SiteAiWizardPanel } from './components/SiteAiWizardPanel';
+import { SiteAnalyticsPanel } from './components/SiteAnalyticsPanel';
 import { SiteArticlesPanel } from './components/SiteArticlesPanel';
 import { SiteBrandPanel } from './components/SiteBrandPanel';
+import { SiteDomainsSeoPanel } from './components/SiteDomainsSeoPanel';
 import { SiteFormsPanel } from './components/SiteFormsPanel';
+import { SiteMultilingualPanel } from './components/SiteMultilingualPanel';
 import { SiteProductsPanel } from './components/SiteProductsPanel';
 import { SiteReleaseAndSharedPanel } from './components/SiteReleaseAndSharedPanel';
 import { SiteThemeAndRedirectPanel } from './components/SiteThemeAndRedirectPanel';
+import { WorkspaceConversionPanel } from './components/WorkspaceConversionPanel';
+import { WorkspaceCreditsPanel } from './components/WorkspaceCreditsPanel';
 
 const TOKEN_STORAGE_KEY = 'cj_workspace_token';
 const IMPERSONATION_TOKEN_KEY = 'cj_workspace_impersonation_token';
@@ -104,8 +110,8 @@ export default function App() {
     defaultAdminLocale: 'zh-CN',
   });
 
-  // 工作空间总览标签：overview | media | inquiries | notifications | recycleBin
-  const [workspaceTab, setWorkspaceTab] = useState<'overview' | 'media' | 'inquiries' | 'notifications' | 'recycleBin'>('overview');
+  // 工作空间总览标签：overview | conversion | credits | media | inquiries | notifications | recycleBin
+  const [workspaceTab, setWorkspaceTab] = useState<'overview' | 'conversion' | 'credits' | 'media' | 'inquiries' | 'notifications' | 'recycleBin'>('overview');
 
   // 当前选中的站点（null 表示工作空间总览视图）
   const [activeSiteId, setActiveSiteId] = useState<string | null>(() =>
@@ -114,7 +120,7 @@ export default function App() {
   const [siteDetail, setSiteDetail] = useState<SiteDetailResponse | null>(null);
   const [siteDetailLoading, setSiteDetailLoading] = useState(false);
   const [siteDetailError, setSiteDetailError] = useState<string | null>(null);
-  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'release' | 'themes' | 'products' | 'articles' | 'forms' | 'inquiries' | 'brand'>('pages');
+  const [siteSectionTab, setSiteSectionTab] = useState<'pages' | 'aiWizard' | 'languages' | 'domainsSeo' | 'analytics' | 'release' | 'themes' | 'products' | 'articles' | 'forms' | 'inquiries' | 'brand'>('pages');
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [publishingPageId, setPublishingPageId] = useState<string | null>(null);
   const [showNewPageForm, setShowNewPageForm] = useState(false);
@@ -821,6 +827,50 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setSiteSectionTab('aiWizard')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'aiWizard'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    AI 建站与配图
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteSectionTab('languages')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'languages'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    多语言翻译
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteSectionTab('domainsSeo')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'domainsSeo'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    域名与SEO
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSiteSectionTab('analytics')}
+                    className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                      siteSectionTab === 'analytics'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    访问分析
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setSiteSectionTab('release')}
                     className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                       siteSectionTab === 'release'
@@ -898,7 +948,44 @@ export default function App() {
                   </button>
                 </div>
 
-                {siteSectionTab === 'release' && token ? (
+                {siteSectionTab === 'aiWizard' && token ? (
+                  <SiteAiWizardPanel
+                    key={`site-ai-wizard-${siteDetail.site.id}`}
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    siteName={siteDetail.site.name}
+                    onAuthExpired={handleLogout}
+                    onSiteChanged={refreshActiveSiteAndWorkspace}
+                    onOpenPageEditor={(pid) => {
+                      setSiteSectionTab('pages');
+                      setEditingPageId(pid);
+                    }}
+                  />
+                ) : siteSectionTab === 'languages' && token ? (
+                  <SiteMultilingualPanel
+                    key={`site-langs-${siteDetail.site.id}`}
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    pages={siteDetail.pages}
+                    onAuthExpired={handleLogout}
+                    onSiteChanged={refreshActiveSiteAndWorkspace}
+                  />
+                ) : siteSectionTab === 'domainsSeo' && token ? (
+                  <SiteDomainsSeoPanel
+                    key={`site-domains-seo-${siteDetail.site.id}`}
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    onAuthExpired={handleLogout}
+                    onSiteChanged={refreshActiveSiteAndWorkspace}
+                  />
+                ) : siteSectionTab === 'analytics' && token ? (
+                  <SiteAnalyticsPanel
+                    key={`site-analytics-${siteDetail.site.id}`}
+                    token={token}
+                    siteId={siteDetail.site.id}
+                    onAuthExpired={handleLogout}
+                  />
+                ) : siteSectionTab === 'release' && token ? (
                   <SiteReleaseAndSharedPanel
                     key={`site-release-${siteDetail.site.id}`}
                     token={token}
@@ -1181,6 +1268,28 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setWorkspaceTab('credits')}
+                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  workspaceTab === 'credits'
+                    ? 'border-blue-600 text-blue-600'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                积分对账
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab('conversion')}
+                className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
+                  workspaceTab === 'conversion'
+                    ? 'border-blue-600 text-blue-600'
+                    : 'border-transparent text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                转化看板
+              </button>
+              <button
+                type="button"
                 onClick={() => setWorkspaceTab('media')}
                 className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors cursor-pointer ${
                   workspaceTab === 'media'
@@ -1225,7 +1334,15 @@ export default function App() {
               </button>
             </div>
 
-            {workspaceTab === 'media' && token ? (
+            {workspaceTab === 'conversion' && token ? (
+              <WorkspaceConversionPanel
+                token={token}
+                sites={dashboard.sites}
+                onAuthExpired={handleLogout}
+              />
+            ) : workspaceTab === 'credits' && token ? (
+              <WorkspaceCreditsPanel token={token} onAuthExpired={handleLogout} />
+            ) : workspaceTab === 'media' && token ? (
               <MediaLibraryPanel
                 token={token}
                 sites={dashboard.sites}

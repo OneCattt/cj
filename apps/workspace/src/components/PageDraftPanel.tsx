@@ -38,6 +38,8 @@ import {
   useCjPuck,
 } from '../puck/cjPuckConfig';
 
+import { PuckAiAssistantDrawer } from './PuckAiAssistantDrawer';
+
 interface PageDraftPanelProps {
   token: string;
   siteId: string;
@@ -678,6 +680,19 @@ export function PageDraftPanel({
     () => ({
       headerActions: () => (
         <div className="flex flex-wrap items-center gap-2">
+          <PuckAiAssistantDrawer
+            token={token}
+            siteId={siteId}
+            pageId={pageId}
+            siteName={draft?.siteName || ''}
+            draftVersion={draft?.draftVersion ?? 0}
+            isHome={Boolean(draft?.home)}
+            onDraftVersionSynced={async () => {
+              await loadServerDraft(true);
+              await onChanged();
+            }}
+            onFeedback={setFeedback}
+          />
           <PuckToolboxDrawer
             token={token}
             siteId={siteId}
@@ -706,7 +721,7 @@ export function PageDraftPanel({
         </div>
       ),
     }),
-    [token, siteId, pageId, savedBlocks, sharedOverrides, loadAuxData, performSave, handlePublish, saving, publishing, autoSaveState, dirty]
+    [token, siteId, pageId, draft?.siteName, draft?.draftVersion, draft?.home, loadServerDraft, onChanged, savedBlocks, sharedOverrides, loadAuxData, performSave, handlePublish, saving, publishing, autoSaveState, dirty]
   );
 
   // 检测当前页中依赖产品/表单但目标站点尚未绑定或尚未上架的提示（#33 跨站复制主题与区块重绑提示）

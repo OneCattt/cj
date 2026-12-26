@@ -8,9 +8,11 @@ import com.cj.cms.dto.PublishPageResponse;
 import com.cj.cms.dto.SitePageDraftResponse;
 import com.cj.cms.dto.UpdateSitePageDraftRequest;
 import com.cj.cms.entity.Site;
+import com.cj.cms.entity.SiteCustomDomain;
 import com.cj.cms.entity.SitePage;
 import com.cj.cms.entity.SitePageVersion;
 import com.cj.cms.entity.SiteRedirect;
+import com.cj.cms.mapper.SiteCustomDomainMapper;
 import com.cj.cms.mapper.SiteMapper;
 import com.cj.cms.mapper.SitePageMapper;
 import com.cj.cms.mapper.SitePageVersionMapper;
@@ -51,6 +53,7 @@ public class SitePagePublishService {
     private static final Pattern EVENT_HANDLER_PATTERN = Pattern.compile("(?i)\\bon[a-z]{2,}\\s*=");
 
     private final SiteMapper siteMapper;
+    private final SiteCustomDomainMapper siteCustomDomainMapper;
     private final SitePageMapper sitePageMapper;
     private final SitePageVersionMapper sitePageVersionMapper;
     private final SiteRedirectMapper siteRedirectMapper;
@@ -64,6 +67,7 @@ public class SitePagePublishService {
 
     public SitePagePublishService(
             SiteMapper siteMapper,
+            SiteCustomDomainMapper siteCustomDomainMapper,
             SitePageMapper sitePageMapper,
             SitePageVersionMapper sitePageVersionMapper,
             SiteRedirectMapper siteRedirectMapper,
@@ -76,6 +80,7 @@ public class SitePagePublishService {
             ObjectMapper objectMapper
     ) {
         this.siteMapper = siteMapper;
+        this.siteCustomDomainMapper = siteCustomDomainMapper;
         this.sitePageMapper = sitePageMapper;
         this.sitePageVersionMapper = sitePageVersionMapper;
         this.siteRedirectMapper = siteRedirectMapper;
@@ -366,11 +371,7 @@ public class SitePagePublishService {
         }
         String path = normalizePath(rawPath);
 
-        Site site = siteMapper.selectOne(
-                new LambdaQueryWrapper<Site>()
-                        .eq(Site::getTestDomain, host)
-                        .last("LIMIT 1")
-        );
+        Site site = findPublicSiteByHost(host);
         if (site == null || !site.isPubliclyAvailableAt(LocalDateTime.now(ZoneOffset.UTC))) {
             throw BusinessException.notFound("站点不存在或已暂停服务");
         }
@@ -417,22 +418,76 @@ public class SitePagePublishService {
         response.setSharedHeaderHidden(sharedSlots.headerHidden());
         response.setSharedFooterJson(sharedSlots.footerJson());
         response.setSharedFooterHidden(sharedSlots.footerHidden());
+
+        // #63 主域与非主域跳转、#64 SEO 与社交入口、#65 按站点 Google Tag（绝不串站）
+        SiteCustomDomain primaryDomain = siteCustomDomainMapper.selectOne(
+                new LambdaQueryWrapper<SiteCustomDomain>()
+                        .eq(SiteCustomDomain::getSiteId, site.getId())
+                        .eq(SiteCustomDomain::getOwnershipVerified, 1)
+                        .eq(SiteCustomDomain::getDnsStatus, "VERIFIED")
+                        .eq(SiteCustomDomain::getIsPrimary, 1)
+                        .last("LIMIT 1")
+        );
+        String canonicalHost = primaryDomain != null ? primaryDomain.getDomainName() : host;
+        if (primaryDomain != null && !primaryDomain.getDomainName().equals(host)) {
+            SiteCustomDomain matchedSecondary = siteCustomDomainMapper.selectOne(
+                    new LambdaQueryWrapper<SiteCustomDomain>()
+                            .eq(SiteCustomDomain::getSiteId, site.getId())
+                            .eq(SiteCustomDomain::getDomainName, host)
+                            .last("LIMIT 1")
+            );
+            if (matchedSecondary != null && matchedSecondary.getRedirectToPrimary() != null && matchedSecondary.getRedirectToPrimary() == 1) {
+                response.setPrimaryRedirectHost(primaryDomain.getDomainName());
+            }
+        }
+        String pageTitle = response.getTitle();
+        String suffix = site.getSeoTitleSuffix() == null ? "" : site.getSeoTitleSuffix().trim();
+        response.setSeoTitle(suffix.isEmpty() ? pageTitle + " | " + site.getName() : pageTitle + " | " + suffix);
+        response.setSeoDescription(site.getSeoDefaultDescription() == null || site.getSeoDefaultDescription().isBlank()
+                ? site.getName() + " - " + pageTitle : site.getSeoDefaultDescription());
+        response.setCanonicalUrl("https://" + canonicalHost + ("/".equals(path) ? "" : path));
+        response.setSocialLinksJson(site.getSocialLinksJson());
+        if (site.getGoogleTagEnabled() != null && site.getGoogleTagEnabled() == 1
+                && site.getGoogleTagId() != null && !site.getGoogleTagId().isBlank()) {
+            response.setGoogleTagId(site.getGoogleTagId());
+        }
         return response;
     }
 
     /**
-     * 供 Caddy On-Demand TLS 回调校验：仅允许已存在且服务正常的站点测试域名签发 HTTPS 证书（Q51、Q58）。
+     * 按测试域名或已验证的自定义域名查找站点（换绑后自动指向新站点，绝不串站，#63）。
+     */
+    public Site findPublicSiteByHost(String normalizedHost) {
+        Site byTest = siteMapper.selectOne(
+                new LambdaQueryWrapper<Site>()
+                        .eq(Site::getTestDomain, normalizedHost)
+                        .last("LIMIT 1")
+        );
+        if (byTest != null) {
+            return byTest;
+        }
+        SiteCustomDomain custom = siteCustomDomainMapper.selectOne(
+                new LambdaQueryWrapper<SiteCustomDomain>()
+                        .eq(SiteCustomDomain::getDomainName, normalizedHost)
+                        .eq(SiteCustomDomain::getOwnershipVerified, 1)
+                        .eq(SiteCustomDomain::getDnsStatus, "VERIFIED")
+                        .last("LIMIT 1")
+        );
+        if (custom == null) {
+            return null;
+        }
+        return siteMapper.selectById(custom.getSiteId());
+    }
+
+    /**
+     * 供 Caddy On-Demand TLS 回调校验：允许已存在且服务正常的测试域名或已验证自定义域名签发 HTTPS 证书（Q51、Q58、#63）。
      */
     public boolean isDomainAllowedForTls(String rawDomain) {
         String host = normalizeHost(rawDomain);
         if (host.isEmpty()) {
             return false;
         }
-        Site site = siteMapper.selectOne(
-                new LambdaQueryWrapper<Site>()
-                        .eq(Site::getTestDomain, host)
-                        .last("LIMIT 1")
-        );
+        Site site = findPublicSiteByHost(host);
         return site != null && site.isPubliclyAvailableAt(LocalDateTime.now(ZoneOffset.UTC));
     }
 
@@ -558,7 +613,7 @@ public class SitePagePublishService {
     /**
      * 校验、清洗区块配置（#23 防脚本注入、#25 校验三端独立样式结构）。
      */
-    private String validateAndNormalizeBlocksJson(String rawJson) {
+    public String validateAndNormalizeBlocksJson(String rawJson) {
         if (rawJson == null || rawJson.isBlank()) {
             throw BusinessException.badRequest("区块配置不能为空");
         }

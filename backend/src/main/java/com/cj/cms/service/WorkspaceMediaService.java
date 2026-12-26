@@ -118,6 +118,34 @@ public class WorkspaceMediaService {
     }
 
     /**
+     * 将服务端生成的 AI 背景图字节流按需保存至工作空间共享素材库（复用存储额度校验与幂等保护，Issue #57）。
+     */
+    public MediaAssetResponse uploadGeneratedImageBytes(
+            Long siteId,
+            byte[] bytes,
+            String originalFilename,
+            String folderName,
+            String uploadRequestKey,
+            AuthPrincipal principal
+    ) {
+        if (bytes == null || bytes.length == 0) {
+            throw BusinessException.badRequest("生成的图片数据为空");
+        }
+        String fileName = (originalFilename == null || originalFilename.isBlank()) ? "ai-background.png" : originalFilename;
+        MultipartFile inMemory = new MultipartFile() {
+            @Override public String getName() { return "file"; }
+            @Override public String getOriginalFilename() { return fileName; }
+            @Override public String getContentType() { return "image/png"; }
+            @Override public boolean isEmpty() { return bytes.length == 0; }
+            @Override public long getSize() { return bytes.length; }
+            @Override public byte[] getBytes() { return bytes; }
+            @Override public java.io.InputStream getInputStream() { return new ByteArrayInputStream(bytes); }
+            @Override public void transferTo(java.io.File dest) throws IOException { Files.write(dest.toPath(), bytes); }
+        };
+        return uploadImage(siteId, inMemory, folderName, uploadRequestKey, principal);
+    }
+
+    /**
      * 上传单张图片至工作空间共享素材库：
      * - 支持 {@code uploadRequestKey} 幂等重试，不产生重复素材也不重复计额；
      * - 仅将原图大小计入 {@code workspace.used_storage_bytes}，派生压缩图不计入额度（Q54）；

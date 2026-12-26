@@ -83,9 +83,13 @@ async function fetchBackendJson<T>(
  */
 export const fetchPublicSitePage = cache(async (
   host: string,
-  path: string
+  path: string,
+  lang?: string
 ): Promise<PublicPageLookupResult> => {
   const query = new URLSearchParams({ host, path });
+  if (lang && lang.trim()) {
+    query.set('lang', lang.trim());
+  }
   const result = await fetchBackendJson<PublicSitePageResponse>(
     `${BACKEND_INTERNAL_URL}/api/public/pages?${query.toString()}`,
     host

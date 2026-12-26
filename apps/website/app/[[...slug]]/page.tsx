@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { parseSiteBrandConfig } from '@cj/shared';
 import { SitePageRenderer } from '../components/SitePageRenderer';
 import { fetchPublicSitePage, normalizeSlugPath, resolveRequestHost } from '../lib/public-site';
@@ -9,13 +9,21 @@ export const revalidate = 0;
 
 interface PageProps {
   params: Promise<{ slug?: string[] }>;
+  searchParams: Promise<{ lang?: string | string[] }>;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { slug } = await params;
+function readLangParam(lang: string | string[] | undefined): string | undefined {
+  if (typeof lang === 'string' && lang.trim()) return lang.trim().toLowerCase();
+  if (Array.isArray(lang) && lang[0]?.trim()) return lang[0].trim().toLowerCase();
+  return undefined;
+}
+
+export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
+  const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const host = await resolveRequestHost();
   const path = normalizeSlugPath(slug);
-  const result = await fetchPublicSitePage(host, path);
+  const lang = readLangParam(sp?.lang);
+  const result = await fetchPublicSitePage(host, path, lang);
 
   if (result.status !== 'ok') {
     return {
@@ -26,15 +34,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const brand = parseSiteBrandConfig(result.page.siteBrandJson);
   return {
-    title: `${result.page.title} | ${brand.brandName || result.page.siteName}`,
+    title: result.page.seoTitle || `${result.page.title} | ${brand.brandName || result.page.siteName}`,
+    description: result.page.seoDescription || undefined,
+    alternates: result.page.canonicalUrl
+      ? { canonical: result.page.canonicalUrl }
+      : undefined,
   };
 }
 
-export default async function PublicSiteCatchAllPage({ params }: PageProps) {
-  const { slug } = await params;
+export default async function PublicSiteCatchAllPage({ params, searchParams }: PageProps) {
+  const [{ slug }, sp] = await Promise.all([params, searchParams]);
   const host = await resolveRequestHost();
   const path = normalizeSlugPath(slug);
-  const result = await fetchPublicSitePage(host, path);
+  const lang = readLangParam(sp?.lang);
+  const result = await fetchPublicSitePage(host, path, lang);
 
   if (result.status === 'not_found') {
     notFound();
@@ -58,6 +71,13 @@ export default async function PublicSiteCatchAllPage({ params }: PageProps) {
         </div>
       </main>
     );
+  }
+
+  // 非主域访问且开启 301 跳转主域时永久重定向（#63）
+  if (result.page.primaryRedirectHost && result.page.primaryRedirectHost !== host) {
+    const suffix = path === '/' ? '' : path;
+    const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+    permanentRedirect(`https://${result.page.primaryRedirectHost}${suffix}${qs}`);
   }
 
   return <SitePageRenderer page={result.page} />;

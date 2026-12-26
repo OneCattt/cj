@@ -21,6 +21,12 @@ public class WorkspaceCreditLedger {
     /** 所属工作空间 ID，非空 */
     private Long workspaceId;
 
+    /** 关联站点 ID（AI 任务变动时记录，可空） */
+    private Long siteId;
+
+    /** 关联 AI 任务 ID（可空） */
+    private Long taskId;
+
     /** 变动类型，枚举值：INITIAL_GRANT、ADMIN_RECHARGE、ADMIN_ADJUST、RESERVE、SETTLE、RELEASE，非空 */
     private String changeType;
 
@@ -75,6 +81,22 @@ public class WorkspaceCreditLedger {
 
     public void setWorkspaceId(Long workspaceId) {
         this.workspaceId = workspaceId;
+    }
+
+    public Long getSiteId() {
+        return siteId;
+    }
+
+    public void setSiteId(Long siteId) {
+        this.siteId = siteId;
+    }
+
+    public Long getTaskId() {
+        return taskId;
+    }
+
+    public void setTaskId(Long taskId) {
+        this.taskId = taskId;
     }
 
     public String getChangeType() {

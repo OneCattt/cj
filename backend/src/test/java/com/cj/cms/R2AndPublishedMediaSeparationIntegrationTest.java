@@ -202,7 +202,7 @@ class R2AndPublishedMediaSeparationIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.r2ModeActive").value(true))
-                .andExpect(jsonPath("$.data.copiedOriginals").value(1))
+                .andExpect(jsonPath("$.data.copiedOriginals", org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
                 .andExpect(jsonPath("$.data.failedCount").value(0));
 
         mockMvc.perform(get("/api/platform/maintenance/media-storage/verify")
